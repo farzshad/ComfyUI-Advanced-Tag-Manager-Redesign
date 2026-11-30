@@ -1,4 +1,4 @@
-# ComfyUI-Advanced-Tag-Manager-Redesign
+# ComfyUI-Advanced-Tag-Manager
 
 Custom ComfyUI nodes and shared Tag Dictionary extension for organizing prompt tags, hierarchical Tag Groups, descriptions, and multi-section Positive/Negative CLIP prompt encoding.
 

@@ -1,0 +1,276 @@
+import json
+import re
+
+try:
+    import nodes
+except ImportError:
+    nodes = None
+
+POSITIVE_DEFAULT_SECTIONS = [
+    {
+        "id": "image-quality",
+        "label": "Image Quality",
+        "description": "Resolution, rendering style, and visual clarity.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "scene-heading",
+        "label": "Scene Heading",
+        "description": "Location, setting, and time of day.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "camera-setup",
+        "label": "Camera Setup",
+        "description": "Shot type, angle, lens, and framing.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "identity",
+        "label": "Identity",
+        "description": "Character's name, age, and gender.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "traits",
+        "label": "Traits",
+        "description": "Permanent physical features like hair, eyes, and build.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "outfit",
+        "label": "Outfit",
+        "description": "Clothing, footwear, and wearable accessories.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "staging",
+        "label": "Staging",
+        "description": "Scene placement and relations to others.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "action",
+        "label": "Action",
+        "description": "Current pose, movement, or activity.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "props",
+        "label": "Props",
+        "description": "Standalone objects and items in the scene.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+]
+
+NEGATIVE_DEFAULT_SECTIONS = [
+    {
+        "id": "image-quality-problems",
+        "label": "Image Quality Problems",
+        "description": "Blur, noise, artifacts, and low resolution.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "anatomy-problems",
+        "label": "Anatomy Problems",
+        "description": "Extra limbs, bad hands, and distorted faces.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "style-problems",
+        "label": "Style Problems",
+        "description": "Unintended art styles, filters, or color shifts.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+    {
+        "id": "unwanted-objects",
+        "label": "Unwanted Objects",
+        "description": "Distracting items, watermarks, text, and background clutter.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
+]
+
+
+def _read_sections(sections_json, defaults):
+    try:
+        data = json.loads(sections_json) if isinstance(sections_json, str) else (sections_json or {})
+    except Exception:
+        data = {}
+
+    if not isinstance(data, dict) or not isinstance(data.get("sections"), list):
+        data = {"sections": defaults}
+
+    sections = []
+    seen_ids = set()
+    for index, raw in enumerate(data["sections"]):
+        if not isinstance(raw, dict):
+            continue
+        section_id = str(raw.get("id") or "").strip()
+        if not section_id or section_id in seen_ids:
+            section_id = f"section-{index + 1}"
+        seen_ids.add(section_id)
+        sections.append({
+            "id": section_id,
+            "label": raw.get("label") if isinstance(raw.get("label"), str) else "",
+            "text": raw.get("text") if isinstance(raw.get("text"), str) else "",
+            "enabled": raw.get("enabled") is not False,
+        })
+    return sections
+
+
+def _format_enabled_sections(sections):
+    tags = []
+    seen = set()
+    for section in sections:
+        if not section["enabled"]:
+            continue
+        for part in re.split(r"[,\r\n]+", section["text"] or ""):
+            tag = re.sub(r"\s+", " ", part).strip()
+            if not tag:
+                continue
+            key = tag.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            tags.append(tag)
+    return ", ".join(tags)
+
+
+def _combine_prompt(prompt_text, sections):
+    section_prompt = _format_enabled_sections(sections)
+    direct_prompt = prompt_text.strip() if isinstance(prompt_text, str) else ""
+    if direct_prompt and section_prompt:
+        return f"{direct_prompt}, {section_prompt}"
+    return direct_prompt or section_prompt
+
+
+def _fallback_estimate_tokens(text):
+    pieces = re.findall(r"\w+|[^\s\w]", text or "")
+    total = 0
+    for piece in pieces:
+        if re.fullmatch(r"\w+", piece):
+            total += max(1, (len(piece) + 3) // 4)
+        else:
+            total += 1
+    return total
+
+
+def _count_clip_tokens(clip, text):
+    clean_text = str(text or "").strip()
+    if not clean_text:
+        return 0
+    try:
+        tokens = clip.tokenize(clean_text)
+        if isinstance(tokens, dict):
+            # Pick the primary CLIP stream count without BOS/EOS/padding tokens.
+            best_count = 0
+            for stream in tokens.values():
+                if not isinstance(stream, list):
+                    continue
+                stream_count = 0
+                for chunk in stream:
+                    if not isinstance(chunk, (list, tuple)):
+                        continue
+                    for entry in chunk:
+                        tok_id = entry[0] if isinstance(entry, (list, tuple)) else entry
+                        if isinstance(tok_id, (int, float)) and tok_id not in (0, 49406, 49407):
+                            stream_count += 1
+                best_count = max(best_count, stream_count)
+            return best_count
+    except Exception:
+        pass
+    return _fallback_estimate_tokens(clean_text)
+
+
+class _BaseDynamicPromptEncoder:
+    DEFAULT_SECTIONS = POSITIVE_DEFAULT_SECTIONS
+    RETURN_TYPES = ("CONDITIONING",)
+    FUNCTION = "encode"
+    CATEGORY = "conditioning"
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "clip": ("CLIP",),
+                "sections_json": (
+                    "STRING",
+                    {
+                        "default": json.dumps({"version": 1, "sections": cls.DEFAULT_SECTIONS}),
+                        "multiline": True,
+                    },
+                ),
+            },
+            "optional": {
+                "prompt": ("STRING", {"forceInput": True, "default": ""}),
+            },
+        }
+
+    def encode(self, clip, sections_json="", prompt=""):
+        sections = _read_sections(sections_json, self.DEFAULT_SECTIONS)
+        combined_prompt = _combine_prompt(prompt, sections)
+
+        if nodes is not None and hasattr(nodes, "CLIPTextEncode"):
+            (conditioning,) = nodes.CLIPTextEncode().encode(clip, combined_prompt)
+        else:
+            tokens = clip.tokenize(combined_prompt)
+            conditioning = clip.encode_from_tokens_scheduled(tokens)
+
+        total_count = _count_clip_tokens(clip, combined_prompt)
+        section_counts = [
+            {"id": section["id"], "count": _count_clip_tokens(clip, section["text"])}
+            for section in sections
+        ]
+
+        return {
+            "ui": {
+                "total_token_count": [total_count],
+                "section_token_counts": [json.dumps(section_counts)],
+            },
+            "result": (conditioning,),
+        }
+
+
+class AdvancedPositivePromptEncoder(_BaseDynamicPromptEncoder):
+    DEFAULT_SECTIONS = POSITIVE_DEFAULT_SECTIONS
+
+
+class AdvancedNegativePromptEncoder(_BaseDynamicPromptEncoder):
+    DEFAULT_SECTIONS = NEGATIVE_DEFAULT_SECTIONS
+
+
+NODE_CLASS_MAPPINGS = {
+    "AdvancedPositivePromptEncoder": AdvancedPositivePromptEncoder,
+    "AdvancedNegativePromptEncoder": AdvancedNegativePromptEncoder,
+}
+
+NODE_DISPLAY_NAME_MAPPINGS = {
+    "AdvancedPositivePromptEncoder": "Positive CLIP Text Encode (Prompt)",
+    "AdvancedNegativePromptEncoder": "Negative CLIP Text Encode (Prompt)",
+}
