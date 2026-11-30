@@ -844,6 +844,7 @@ function showTagGroupQuickSelectPreview(sourceName,tagNames){
     const before=group.tag_ids.length;
     orderedTags.forEach(tag=>{if(!group.tag_ids.includes(tag.id))group.tag_ids.push(tag.id);});
     const added=group.tag_ids.length-before;
+    migrateTagGroupCategories();
     const saved=await saveDictionary();
     if(saved){
      const loc=findGroupLocation(group.id,typeIndex);
