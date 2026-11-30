@@ -61,9 +61,28 @@ function showStatus(message, error = false) {
     statusElement.style.color = error ? "#ff7777" : "#a8dca8";
 }
 
+function migrateTagGroupCategories(){
+ const migrate=list=>(list||[]).forEach(category=>{
+  category.categories=Array.isArray(category.categories)?category.categories:[];
+  category.tag_groups=Array.isArray(category.tag_groups)?category.tag_groups:[];
+  if(!category.categories.length&&category.tag_groups.length){
+   const groups=category.tag_groups;
+   if(groups.length===1){
+    category.name=groups[0].name||category.name;
+    groups[0].name=category.name;
+   }else{
+    category.categories=groups.map(group=>({name:group.name||"Tag Group",tag_groups:[{...group,name:group.name||"Tag Group"}],categories:[]}));
+    category.tag_groups=[];
+   }
+  }
+  migrate(category.categories);
+ });
+ (dictionary.prompt_types||[]).forEach(type=>migrate(type.tag_group_categories||[]));
+}
 async function loadDictionary(){
  const response=await api.fetchApi("/tag_manager/dictionary");if(!response.ok)throw Error(`HTTP ${response.status}`);
  dictionary=await response.json();if(!dictionary||!Array.isArray(dictionary.prompt_types)||dictionary.prompt_types.length!==2)throw Error("Invalid dictionary format.");
+ migrateTagGroupCategories();
  selectedBulkTagIds.clear();lastTagUndo=null;activePromptType=null;selectedCategory=null;selectedGroupCategory=null;selectedGroup=null;selectedTagGroups=false;expandedCategories.clear();tagGroupsRootExpanded=[false,false];expandedGroupCategoriesByType=[new Set(),new Set()];searchText="";
 }
 function findCategoryByNamePath(names,typeIndex=activePromptType){
@@ -1202,7 +1221,7 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
     }else{
      expandGroupCategoryBranch(category,typeIndex);
     }
-    selectedCategory=null;selectedGroup=null;selectedTagGroups=false;selectedGroupCategory=category;
+    selectedCategory=null;selectedGroupCategory=category;selectedGroup=(category.tag_groups||[])[0]||null;selectedTagGroups=false;
     renderPanel();
    },"tm-tree-toggle tm-tag-groups-toggle");
    toggle.disabled=!canExpand;toggle.title=canExpand?(expanded?"Collapse":"Expand"):"Empty category";
