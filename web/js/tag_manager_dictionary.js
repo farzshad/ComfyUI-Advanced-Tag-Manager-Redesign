@@ -297,7 +297,7 @@ async function moveCategoryToParent(category,newParent,destType,sourceType=destT
  const oldParent=getCategoryAtPath(sourcePath.slice(0,-1),sourceType),sourceList=oldParent?oldParent.categories:getCategories(sourceType),oldIndex=sourcePath[sourcePath.length-1];
  const destinationList=newParent?(newParent.categories||=[]):getCategories(destType);
  if(destinationList.some(item=>item!==category&&item.name.toLocaleLowerCase()===category.name.toLocaleLowerCase())){showStatus("A category with that name already exists at the destination.",true);return;}
- sourceList.splice(oldIndex,1);destinationList.push(category);activePromptType=destType;selectedCategory=category;expandedCategories.clear();
+ sourceList.splice(oldIndex,1);if(newParent&&!(newParent.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0))newParent.tag_groups=[];destinationList.push(category);activePromptType=destType;selectedCategory=category;expandedCategories.clear();
  const path=findCategoryPath(category,destType);for(let i=1;i<path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));
  await saveDictionary();showStatus(`Moved "${category.name}" inside "${newParent?.name||"the main category level"}".`);
 }
@@ -431,6 +431,7 @@ function addTagGroupCategory(){
   if(!name){showStatus("Category name cannot be empty.",true);return;}
   if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
   const category={name,tag_groups:[],categories:[]};
+  if(parent)parent.tag_groups=[];
   siblings.push(category);
   selectedCategory=null;
   selectedTagGroups=false;
@@ -1227,7 +1228,7 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
    toggle.disabled=!canExpand;toggle.title=canExpand?(expanded?"Collapse":"Expand"):"Empty category";
 
    const count=recursiveGroupCount(category);
-   const categoryGroup=leafGroups[0]||null;
+   const categoryGroup=hasChildren?null:(leafGroups[0]||null);
     const isSelectedCat=selectedGroupCategory===category;
     const catBtn=button(category.name,()=>{
      selectedCategory=null;selectedTagGroups=false;selectedGroupCategory=category;selectedGroup=categoryGroup;
