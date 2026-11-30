@@ -1474,7 +1474,7 @@ function mergeBackupDictionary(data){
     :(Array.isArray(type.tag_groups)&&type.tag_groups.length?[{name:"General",tag_groups:type.tag_groups,categories:[]}]:[]);
    mergeGroupTree(targetGroupCats,incomingGroupCats);
   });
-  dictionary=working;resetDictionarySelection();await saveDictionary();renderPanel();showStatus("Backup data merged successfully.");
+  dictionary=working;migrateTagGroupCategories();resetDictionarySelection();await saveDictionary();renderPanel();showStatus("Backup data merged successfully.");
  };
  if(uniqueConflicts.length)showDuplicateResolution(uniqueConflicts,apply);else return apply([]);
 }
@@ -1576,7 +1576,7 @@ function importDictionaryBackup(){
      showStatus("Replacing dictionary...");
      const response=await api.fetchApi("/tag_manager/dictionary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
      const result=await response.json();if(!response.ok||!result.success)throw Error(result.error||`HTTP ${response.status}`);
-     dictionary=result.dictionary;invalidateTagDictionaryCache();resetDictionarySelection();renderPanel();showStatus("Dictionary backup replaced successfully.");
+     dictionary=result.dictionary;migrateTagGroupCategories();invalidateTagDictionaryCache();resetDictionarySelection();renderPanel();showStatus("Dictionary backup replaced successfully.");
     }catch(error){console.error("[TAG_MANAGER] Backup import failed:",error);showStatus(`Import failed: ${error.message}`,true);}
    });
   }catch(error){showStatus(`Backup import failed: ${error.message}`,true);}
