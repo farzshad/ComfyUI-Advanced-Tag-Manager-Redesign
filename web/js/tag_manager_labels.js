@@ -234,9 +234,12 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
         Object.assign(actions.style, { display:"flex", gap:"7px" });
         const cancel = button("Cancel");
         const add = button("Add Selected");
+        const addAll = button("Add All");
         add.disabled = true;
         add.style.opacity = ".45";
-        actions.append(cancel, add);
+        addAll.disabled = true;
+        addAll.style.opacity = ".45";
+        actions.append(cancel, add, addAll);
         footer.append(count, actions);
         modal.append(header, main, footer);
         overlay.appendChild(modal);
@@ -328,6 +331,11 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
             add.disabled = selected.size === 0;
             add.style.opacity = selected.size ? "1" : ".45";
             add.style.cursor = selected.size ? "pointer" : "not-allowed";
+
+            const folderTagCount = activeFolder ? folderTags(activeFolder).length : 0;
+            addAll.disabled = folderTagCount === 0;
+            addAll.style.opacity = folderTagCount ? "1" : ".45";
+            addAll.style.cursor = folderTagCount ? "pointer" : "not-allowed";
         }
         function renderFolders() {
             folders.replaceChildren();
@@ -369,6 +377,12 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
         add.addEventListener("click", () => {
             if (!selected.size) return;
             appendGroupTags(textarea, source, node, [...selected.values()]);
+            closePicker();
+        });
+        addAll.addEventListener("click", () => {
+            const values = activeFolder ? folderTags(activeFolder) : [];
+            if (!values.length) return;
+            appendGroupTags(textarea, source, node, values);
             closePicker();
         });
     }).catch(error => console.warn("TAG MANAGER: Could not open Dictionary Tag Group Picker.", error));
