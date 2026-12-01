@@ -892,24 +892,56 @@ function showImportPreview(fileName, importedTags) {
  actions.appendChild(button("Import",async()=>{
   if(!destination){showStatus("Select a destination category first.",true);return;}const stagedToCommit=[];
   if(destination.isNew){let current=destination.category;while(current){const stage=stagedCategories.find(item=>item.category===current);if(!stage)break;stagedToCommit.unshift(stage);current=stage.parent;}}
+  // Validate staged category destinations without mutating the dictionary.
+  // They are committed only after the user confirms all duplicate decisions.
   for(const stage of stagedToCommit){
-   const siblings=stage.parent?(stage.parent.categories||(stage.parent.categories=[])):getCategories(stage.typeIndex);
+   const siblings=stage.parent?(stage.parent.categories||[]):getCategories(stage.typeIndex);
    if(siblings.some(item=>item!==stage.category&&item.name.toLocaleLowerCase()===stage.category.name.toLocaleLowerCase())){showStatus("A category with this name already exists at the destination.",true);return;}
-   if(!siblings.includes(stage.category))siblings.push(stage.category);
   }
   const chosen=pendingTags.filter(tag=>selected.has(tag)),conflictMap=new Map(),added=[];
   chosen.forEach(tag=>{const key=tag.trim();if(!conflictMap.has(key)){const locations=findDuplicateTagLocations(tag,destination.typeIndex);if(locations.length)conflictMap.set(key,{text:tag,locations});}});
   const conflicts=[...conflictMap.values()];
+  const snapshot=JSON.stringify(dictionary);
   const applyImportChoices=async choices=>{
    const choiceMap=new Map(conflicts.map((item,index)=>[item.text.trim(),choices[index]]));
-   chosen.forEach(tag=>{
-    const key=tag.trim(),choice=choiceMap.get(key);
-    if(choice==="ignore")return;
-    if(choice==="delete")removeAllMatchingTags(tag,destination.typeIndex);
-    const targetCollection=destination.category.tags||(destination.category.tags=[]);targetCollection.push(createTag(tag));added.push(tag);
-   });
-   pendingTags=pendingTags.filter(tag=>!selected.has(tag));selected.clear();activePromptType=destination.typeIndex;selectedCategory=destination.category;selectedGroupCategory=null;selectedGroup=null;selectedTagGroups=false;expandSelectedCategory(destination.category,destination.typeIndex);searchText="";overlay.querySelector(".tm-search").value="";
-   destinationBackdrop.remove();renderPendingTags();if(added.length||stagedToCommit.length){await saveDictionary();showStatus(`${added.length} tags imported.`);}if(!pendingTags.length)description.textContent="All tags have been imported.";
+   try{
+    chosen.forEach(tag=>{
+     const key=tag.trim(),choice=choiceMap.get(key);
+     if(choice==="ignore")return;
+     if(choice==="delete")removeAllMatchingTags(tag,destination.typeIndex);
+     const targetCollection=destination.category.tags||(destination.category.tags=[]);targetCollection.push(createTag(tag));added.push(tag);
+    });
+
+    // Avoid creating empty folders when every selected tag is ignored.
+    if(added.length){
+     for(const stage of stagedToCommit){
+      const siblings=stage.parent?(stage.parent.categories||(stage.parent.categories=[])):getCategories(stage.typeIndex);
+      if(siblings.some(item=>item!==stage.category&&item.name.toLocaleLowerCase()===stage.category.name.toLocaleLowerCase()))throw new Error("A category with this name already exists at the destination.");
+      if(!siblings.includes(stage.category))siblings.push(stage.category);
+     }
+     activePromptType=destination.typeIndex;selectedCategory=destination.category;selectedGroupCategory=null;selectedGroup=null;selectedTagGroups=false;expandSelectedCategory(destination.category,destination.typeIndex);searchText="";overlay.querySelector(".tm-search").value="";
+     const saved=await saveDictionary();
+     if(!saved){
+      dictionary=JSON.parse(snapshot);resetDictionarySelection();renderPanel();
+      showStatus("Import was not saved. Your dictionary has been restored in memory; the selected tags are still available to retry.",true);
+      return;
+     }
+    }
+
+    pendingTags=pendingTags.filter(tag=>!selected.has(tag));
+    selected.clear();
+    if(!added.length&&!destination.isNew){
+     activePromptType=destination.typeIndex;selectedCategory=destination.category;selectedGroupCategory=null;selectedGroup=null;selectedTagGroups=false;
+    }
+    destinationBackdrop.remove();
+    renderPendingTags();
+    if(added.length)showStatus(added.length + " tags imported.");
+    else showStatus("No tags were added. The selected tags were ignored.");
+    if(!pendingTags.length)description.textContent="All tags have been imported.";
+   }catch(error){
+    dictionary=JSON.parse(snapshot);resetDictionarySelection();renderPanel();
+    showStatus("Import failed: " + error.message + ". Your dictionary has been restored in memory; the selected tags are still available for retry.",true);
+   }
   };
   if(conflicts.length)showDuplicateResolution(conflicts,applyImportChoices);else applyImportChoices([]);
  }));
