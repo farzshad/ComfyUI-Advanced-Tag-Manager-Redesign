@@ -1632,10 +1632,10 @@ style.textContent = `
 .tm-sidebar-area {
     display: flex;
     flex-direction: column;
-    flex: 0 0 260px;
-    width: 260px;
-    min-width: 260px;
-    max-width: min(260px,42vw);
+    flex: 0 0 270px;
+    width: 270px;
+    min-width: 270px;
+    max-width: min(270px,42vw);
     box-sizing: border-box;
     padding: 15px;
     background: #202020;
