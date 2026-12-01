@@ -314,7 +314,16 @@ function editTag(tag){
  const location=findTagLocation(tag);if(!location)return;
  showInputDialog("Edit tag",tagText(tag),"Enter tag...","Save",async value=>{
   const next=value.replace(/\s+/g," ").trim();if(!next){showStatus("Tag cannot be empty.",true);return;}
-  tag.text=next;await saveDictionary();
+  if(next===tagText(tag).trim())return;
+  const duplicates=findDuplicateTagLocations(next,activePromptType).filter(item=>item.tag.id!==tag.id);
+  const applyEdit=async choice=>{
+   if(choice==="ignore")return;
+   if(choice==="delete")removeAllMatchingTags(next,activePromptType);
+   tag.text=next;
+   await saveDictionary();
+  };
+  if(duplicates.length)showDuplicateResolution([{text:next,locations:duplicates}],choices=>applyEdit(choices[0]));
+  else{tag.text=next;await saveDictionary();}
  });
 }
 // --------------------------------------------------
@@ -1367,6 +1376,7 @@ function validateBackupDictionary(data){
  const version=Number(data?.version);
  if(!data||(version!==5&&version!==6)||!Array.isArray(data.prompt_types)||data.prompt_types.length!==2)throw Error("The backup dictionary version or prompt library structure is invalid.");
  const required=["Positive Prompts","Negative Prompts"],allTagIds=new Set(),allGroupIds=new Set();
+ const normalizedName=value=>String(value||"").trim().replace(/\s+/g," ").toLocaleLowerCase();
  for(const name of required){
   const type=data.prompt_types.find(item=>item?.name===name);
   if(!type||!Array.isArray(type.categories))throw Error(`The ${name} library is missing or invalid.`);
@@ -1376,8 +1386,8 @@ function validateBackupDictionary(data){
    const names=new Set();
    for(const category of categories){
     if(!category||typeof category!=="object"||typeof category.name!=="string"||!category.name.trim()||!Array.isArray(category.tags)||!Array.isArray(category.categories))throw Error("A category entry is invalid or incomplete.");
-    if(names.has(category.name.trim().toLocaleLowerCase()))throw Error(`Duplicate category name: ${category.name}`);
-    names.add(category.name.trim().toLocaleLowerCase());
+    if(names.has(normalizedName(category.name)))throw Error(`Duplicate category name: ${category.name}`);
+    names.add(normalizedName(category.name));
     for(const tag of category.tags){
      if(!tag||typeof tag!=="object"||typeof tag.id!=="string"||!tag.id.trim()||typeof tag.text!=="string"||!tag.text.trim()||typeof tag.favorite!=="boolean")throw Error(`A tag in "${category.name}" is invalid.`);
      if(allTagIds.has(tag.id))throw Error(`Duplicate tag ID: ${tag.id}`);
@@ -1395,7 +1405,7 @@ function validateBackupDictionary(data){
     if(allGroupIds.has(group.id))throw Error(`Duplicate tag group ID: ${group.id}`);
     if(new Set(group.tag_ids).size!==group.tag_ids.length)throw Error(`Duplicate tag ID in group: ${group.name}`);
     if(checkUniqueNames){
-     const groupName=group.name.trim().toLocaleLowerCase();if(groupNames.has(groupName))throw Error(`Duplicate tag group name: ${group.name}`);groupNames.add(groupName);
+     const groupName=normalizedName(group.name);if(groupNames.has(groupName))throw Error(`Duplicate tag group name: ${group.name}`);groupNames.add(groupName);
     }
     allGroupIds.add(group.id);
     for(const id of group.tag_ids)if(!libraryTagIds.has(id))throw Error(`A tag group in ${name} references a missing or foreign tag ID: ${id}`);
@@ -1411,7 +1421,7 @@ function validateBackupDictionary(data){
     const names=new Set();
     for(const cat of cats){
      if(!cat||typeof cat!=="object"||typeof cat.name!=="string"||!cat.name.trim()||!Array.isArray(cat.categories)||!Array.isArray(cat.tag_groups))throw Error("A Tag Group category entry is invalid or incomplete.");
-     const key=cat.name.trim().toLocaleLowerCase();if(names.has(key))throw Error(`Duplicate Tag Group category name: ${cat.name}`);names.add(key);
+     const key=normalizedName(cat.name);if(names.has(key))throw Error(`Duplicate Tag Group category name: ${cat.name}`);names.add(key);
      if(cat.categories.length>0&&cat.tag_groups.length>0)throw Error(`Parent Tag Group category "${cat.name}" cannot directly hold Tag Groups.`);
      validateGroupList(cat.tag_groups,true);
      walkGroupCats(cat.categories);
