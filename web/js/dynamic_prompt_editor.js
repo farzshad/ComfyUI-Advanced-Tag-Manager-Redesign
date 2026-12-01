@@ -841,9 +841,17 @@ function configureDynamicPromptNode(node, fitInitialSize) {
                     const data = clonedSerialize.apply(this, serializeArgs);
                     if (!data || typeof data !== "object") return data;
 
+                    const currentState = this.__tagManagerDynamicEditor;
+                    const currentSource = this.widgets?.find(widget => widget.name === CONFIG_WIDGET);
+                    const currentSerialized = currentState
+                        ? JSON.stringify({ version: 1, sections: currentState.sections })
+                        : (typeof currentSource?.value === "string"
+                            ? currentSource.value
+                            : (this.properties?.tagManagerSections || serialized));
+
                     data.properties = {
                         ...(data.properties || {}),
-                        tagManagerSections: serialized,
+                        tagManagerSections: currentSerialized,
                     };
 
                     if (Array.isArray(data.widgets_values) && Array.isArray(this.widgets)) {
@@ -854,12 +862,12 @@ function configureDynamicPromptNode(node, fitInitialSize) {
                             const serializedIndex = this.widgets
                                 .slice(0, sourceIndex)
                                 .filter(widget => widget.serialize !== false).length;
-                            data.widgets_values[serializedIndex] = serialized;
+                            data.widgets_values[serializedIndex] = currentSerialized;
                         }
                     }
 
                     if (data.widgets_values_named && typeof data.widgets_values_named === "object") {
-                        data.widgets_values_named[CONFIG_WIDGET] = serialized;
+                        data.widgets_values_named[CONFIG_WIDGET] = currentSerialized;
                     }
                     return data;
                 };
