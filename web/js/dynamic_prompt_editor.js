@@ -1,9 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import {
-    loadTagDictionary,
-    collectPromptTagGroups,
-    collectGroupTagTexts,
     appendGroupTags,
+    openDictionaryTagGroupPicker,
     collectDynamicPromptAutocompleteTags,
     openDictionaryTagPicker,
 } from "./tag_manager_labels.js";
@@ -46,7 +44,10 @@ style.textContent = [
     ".tag-manager-dynamic-delete-confirm-button{color:#fff;background:#8b3333;border-color:#a84a4a;}",
     ".tag-manager-dynamic-active{color:#7ed69b!important;border-color:#427b55!important;}",
     ".tag-manager-dynamic-inactive{color:#ed7777!important;border-color:#8b4444!important;}",
-    ".tag-manager-dynamic-quick{color:#f0c878!important;}"
+    ".tag-manager-dynamic-quick{color:#f0c878!important;}",
+    ".tag-manager-dynamic-brake{position:relative;font-weight:800;color:#ed7777!important;border-color:#8b4444!important;}",
+    ".tag-manager-dynamic-brake.tag-manager-dynamic-brake-on{color:#7ed69b!important;border-color:#427b55!important;}",
+    ".tag-manager-dynamic-brake:not(.tag-manager-dynamic-brake-on)::after{content:\"×\";position:absolute;right:1px;top:-3px;font-size:13px;line-height:13px;color:#ed7777;text-shadow:0 0 2px #111;pointer-events:none;}"
 ].join("\n");
 document.head.appendChild(style);
 
@@ -72,6 +73,7 @@ function normalizeSection(raw, index) {
         description: typeof section.description === "string" ? section.description : "",
         text: typeof section.text === "string" ? section.text : "",
         enabled: section.enabled !== false,
+        break_after: section.break_after === true,
         collapsed: section.collapsed === true,
     };
 }
@@ -130,42 +132,6 @@ function promptSnapshot(node, sections) {
 }
 
 
-function closePopup(popup) {
-    if (popup) popup.remove();
-}
-
-function showPopup(anchor, items, onSelect) {
-    const popup = document.createElement("div");
-    popup.className = "tag-manager-dynamic-popup";
-    const rect = anchor.getBoundingClientRect();
-    popup.style.left = Math.max(4, rect.left) + "px";
-    popup.style.top = Math.min(window.innerHeight - 30, rect.bottom + 3) + "px";
-    popup.style.width = Math.max(rect.width, 150) + "px";
-
-    items.forEach(item => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "tag-manager-dynamic-popup-item";
-        button.textContent = item.label;
-        button.addEventListener("mousedown", event => event.preventDefault());
-        button.addEventListener("click", () => {
-            onSelect(item);
-            popup.remove();
-        });
-        popup.appendChild(button);
-    });
-
-    document.body.appendChild(popup);
-    const closeOnOutside = event => {
-        if (!popup.contains(event.target) && event.target !== anchor) {
-            popup.remove();
-            document.removeEventListener("mousedown", closeOnOutside, true);
-        }
-    };
-    document.addEventListener("mousedown", closeOnOutside, true);
-    return popup;
-}
-
 function configureDynamicPromptNode(node, fitInitialSize) {
     const nodeType = node.comfyClass || node.type;
     if (nodeType !== POSITIVE_NODE && nodeType !== NEGATIVE_NODE) return;
@@ -193,6 +159,17 @@ function configureDynamicPromptNode(node, fitInitialSize) {
         }
     }
     const initialData = parseConfig(source, defaults, node.properties?.tagManagerSections);
+    if (nodeType === POSITIVE_NODE) {
+        const quality = initialData.find(section => section.id === "image-quality");
+        if (quality && quality.label === "Image Quality") {
+            quality.label = "Main Quality Tags";
+            quality.defaultLabel = "Main Quality Tags";
+        }
+        const subQualityDefault = defaults.find(section => section.id === "sub-quality-tags");
+        if (subQualityDefault && !initialData.some(section => section.id === "sub-quality-tags")) {
+            initialData.push(normalizeSection(subQualityDefault, initialData.length));
+        }
+    }
     if (node.properties?.tagManagerSections) {
         source.value = node.properties.tagManagerSections;
     }
@@ -405,7 +382,13 @@ function configureDynamicPromptNode(node, fitInitialSize) {
                     render();
                 });
 
-                controls.append(sectionCounter, activation, eye);
+                const brake = createButton("B", section.break_after ? "BREAK after this section: ON" : "BREAK after this section: OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
+                brake.addEventListener("click", () => {
+                    section.break_after = !section.break_after;
+                    saveConfig();
+                    render();
+                });
+                controls.append(sectionCounter, activation, eye, brake);
                 collapsed.append(label, controls);
                 card.appendChild(collapsed);
                 root.appendChild(card);
@@ -471,7 +454,13 @@ function configureDynamicPromptNode(node, fitInitialSize) {
             const trash = createButton("🗑", "Delete section", "tag-manager-dynamic-inactive");
 
             const addTag = createButton("+", "Add Tag", "tag-manager-dynamic-quick");
-            const addGroup = createButton("+G", "Add Group", "tag-manager-dynamic-quick");
+            const addGroup = createButton("+G", "Pick Tag Group", "tag-manager-dynamic-quick");
+            const brake = createButton("B", section.break_after ? "BREAK after this section: ON" : "BREAK after this section: OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
+            brake.addEventListener("click", () => {
+                section.break_after = !section.break_after;
+                saveConfig();
+                render();
+            });
 
             const textarea = document.createElement("textarea");
             textarea.className = "tag-manager-dynamic-textarea";
@@ -656,33 +645,12 @@ function configureDynamicPromptNode(node, fitInitialSize) {
                 openDictionaryTagPicker(promptType, textarea, sectionSource, node);
             });
 
-            addGroup.addEventListener("click", async () => {
-                const dictionary = await loadTagDictionary();
-                const prompt = (dictionary?.prompt_types || []).find(item => item.name === (promptType === "NegativePromptBuilder" ? "Negative Prompts" : "Positive Prompts"));
-                const entries = collectPromptTagGroups(prompt);
-                if (!entries.length) {
-                    showPopup(addGroup, [{ label: "No tag groups found" }], () => {});
-                    return;
-                }
-                const nameCounts = new Map();
-                entries.forEach(({ group }) => {
-                    const key = String(group?.name || "").trim().toLocaleLowerCase();
-                    nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
-                });
-                const items = entries.map(({ group, trail }) => {
-                    const key = String(group?.name || "").trim().toLocaleLowerCase();
-                    const duplicate = (nameCounts.get(key) || 0) > 1;
-                    return {
-                        label: duplicate && trail ? `${group.name} (${trail})` : group.name,
-                        group
-                    };
-                });
-                showPopup(addGroup, items, item => {
-                    insertTags(collectGroupTagTexts(item.group, prompt));
-                });
+            addGroup.addEventListener("click", () => {
+                closeSuggestions();
+                openDictionaryTagGroupPicker(promptType, textarea, sectionSource, node);
             });
 
-            controls.append(sectionCounter, activation, eye, undo, redo, trash, addTag, addGroup);
+            controls.append(sectionCounter, activation, eye, undo, redo, trash, addTag, addGroup, brake);
             toolbar.append(label, spacer, controls);
             card.append(toolbar, textarea);
             root.appendChild(card);
