@@ -154,8 +154,10 @@ def _read_sections(sections_json, defaults):
 
 
 def _format_enabled_sections(sections):
-    parts = []
+    chunks = []
+    current_tags = []
     seen = set()
+
     for section in sections:
         if not section["enabled"]:
             continue
@@ -172,11 +174,15 @@ def _format_enabled_sections(sections):
             section_tags.append(tag)
 
         if section_tags:
-            parts.extend(section_tags)
+            current_tags.extend(section_tags)
             if section.get("break_after"):
-                parts.append("BREAK")
+                chunks.append(", ".join(current_tags))
+                current_tags = []
 
-    return ", ".join(parts).replace(", BREAK,", ", BREAK")
+    if current_tags:
+        chunks.append(", ".join(current_tags))
+
+    return " BREAK ".join(chunks)
 
 
 def _combine_prompt(prompt_text, sections):
@@ -185,6 +191,48 @@ def _combine_prompt(prompt_text, sections):
     if direct_prompt and section_prompt:
         return f"{direct_prompt}, {section_prompt}"
     return direct_prompt or section_prompt
+
+
+def _encode_prompt_with_break(clip, prompt_text):
+    """
+    Encode each non-empty BREAK-delimited prompt segment separately, then
+    concatenate the resulting conditionings. Stock ComfyUI CLIPTextEncode
+    treats the word BREAK as ordinary text, so this explicitly implements
+    the separator behavior for this custom node.
+    """
+    segments = [
+        segment.strip()
+        for segment in re.split(r"\s+BREAK\s+", str(prompt_text or "").strip())
+        if segment.strip()
+    ]
+
+    if not segments:
+        segments = [""]
+
+    if len(segments) == 1:
+        if nodes is not None and hasattr(nodes, "CLIPTextEncode"):
+            return nodes.CLIPTextEncode().encode(clip, segments[0])[0]
+        return clip.encode_from_tokens_scheduled(clip.tokenize(segments[0]))
+
+    if nodes is None or not hasattr(nodes, "ConditioningConcat"):
+        raise RuntimeError(
+            "BREAK is enabled, but ComfyUI's ConditioningConcat node is unavailable. "
+            "Cannot combine separately encoded prompt sections."
+        )
+
+    conditionings = []
+    for segment in segments:
+        if nodes is not None and hasattr(nodes, "CLIPTextEncode"):
+            conditioning = nodes.CLIPTextEncode().encode(clip, segment)[0]
+        else:
+            conditioning = clip.encode_from_tokens_scheduled(clip.tokenize(segment))
+        conditionings.append(conditioning)
+
+    result = conditionings[0]
+    concat_node = nodes.ConditioningConcat()
+    for next_conditioning in conditionings[1:]:
+        result = concat_node.concat(result, next_conditioning)[0]
+    return result
 
 
 def _fallback_estimate_tokens(text):
@@ -253,11 +301,7 @@ class _BaseDynamicPromptEncoder:
         sections = _read_sections(sections_json, self.DEFAULT_SECTIONS)
         combined_prompt = _combine_prompt(prompt, sections)
 
-        if nodes is not None and hasattr(nodes, "CLIPTextEncode"):
-            (conditioning,) = nodes.CLIPTextEncode().encode(clip, combined_prompt)
-        else:
-            tokens = clip.tokenize(combined_prompt)
-            conditioning = clip.encode_from_tokens_scheduled(tokens)
+        conditioning = _encode_prompt_with_break(clip, combined_prompt)
 
         total_count = _count_clip_tokens(clip, combined_prompt)
         section_counts = [
