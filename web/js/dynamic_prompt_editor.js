@@ -87,7 +87,7 @@ function parseConfig(source, defaults, expectedNodeType) {
 }
 
 function migrateSections(sections, defaults, nodeType, storedVersion) {
-    if (nodeType !== POSITIVE_NODE) return sections;
+    if (nodeType !== POSITIVE_NODE || storedVersion >= 2) return sections;
 
     const quality = sections.find(section => section.id === "image-quality");
     if (quality && quality.label === "Image Quality") {
@@ -96,12 +96,10 @@ function migrateSections(sections, defaults, nodeType, storedVersion) {
     }
 
     // Add the tenth default section only when upgrading an older configuration.
-    // Once version 2 is saved, a user can intentionally delete that section.
-    if (storedVersion < 2) {
-        const subQualityDefault = defaults.find(section => section.id === "sub-quality-tags");
-        if (subQualityDefault && !sections.some(section => section.id === "sub-quality-tags")) {
-            sections.push(normalizeSection(subQualityDefault, sections.length));
-        }
+    // Once version 2 is saved, a user can intentionally delete or rename sections.
+    const subQualityDefault = defaults.find(section => section.id === "sub-quality-tags");
+    if (subQualityDefault && !sections.some(section => section.id === "sub-quality-tags")) {
+        sections.push(normalizeSection(subQualityDefault, sections.length));
     }
     return sections;
 }
