@@ -52,9 +52,9 @@ style.textContent = [
 ].join("\n");
 document.head.appendChild(style);
 
-function parseConfig(source, defaults) {
+function parseConfig(source, defaults, propertyConfig = null) {
     try {
-        const stored = source?.value || "";
+        const stored = propertyConfig || source?.value || "";
         const data = JSON.parse(String(stored));
         if (data && Array.isArray(data.sections)) {
             return data.sections.map((raw, index) => normalizeSection(raw, index));
@@ -167,13 +167,20 @@ function configureDynamicPromptNode(node, fitInitialSize) {
             console.warn("TAG MANAGER: Could not parse default section configuration.", error);
         }
     }
-    const initialData = parseConfig(source, defaults);
+    const initialData = parseConfig(source, defaults, node.properties?.tagManagerSections);
     if (nodeType === POSITIVE_NODE) {
         const quality = initialData.find(section => section.id === "image-quality");
         if (quality && quality.label === "Image Quality") {
             quality.label = "Main Quality Tags";
             quality.defaultLabel = "Main Quality Tags";
         }
+        const subQualityDefault = defaults.find(section => section.id === "sub-quality-tags");
+        if (subQualityDefault && !initialData.some(section => section.id === "sub-quality-tags")) {
+            initialData.push(normalizeSection(subQualityDefault, initialData.length));
+        }
+    }
+    if (node.properties?.tagManagerSections) {
+        source.value = node.properties.tagManagerSections;
     }
     const state = {
         sections: initialData,
@@ -188,7 +195,6 @@ function configureDynamicPromptNode(node, fitInitialSize) {
         exactTokenCounts: false,
     };
     node.__tagManagerDynamicEditor = state;
-    source.value = JSON.stringify({ version: 1, sections: state.sections });
 
     // Keep the STRING widget type so LiteGraph serializes it for cloning/workflow saves.
     // It is hidden as a widget and does not create a socket.
@@ -210,6 +216,8 @@ function configureDynamicPromptNode(node, fitInitialSize) {
     function saveConfig() {
         const serialized = JSON.stringify({ version: 1, sections: state.sections });
         source.value = serialized;
+        node.properties = node.properties || {};
+        node.properties.tagManagerSections = serialized;
         state.exactTokenCounts = false;
         updateCounterDisplay();
         if (typeof source.callback === "function") {
@@ -770,6 +778,112 @@ function configureDynamicPromptNode(node, fitInitialSize) {
         ctx.restore();
     };
 
+    // Store the exact section configuration in node properties as a clone-safe copy.
+    const previousOnSerialize = node.onSerialize;
+    node.onSerialize = function (info) {
+        state.save?.();
+        if (typeof previousOnSerialize === "function") previousOnSerialize.call(this, info);
+
+        // Write both copies directly into LiteGraph's serialization payload.
+        const serialized = JSON.stringify({ version: 1, sections: state.sections });
+        source.value = serialized;
+        info.properties = info.properties || {};
+        info.properties.tagManagerSections = serialized;
+        const widgetIndex = this.widgets?.indexOf(source) ?? -1;
+        if (widgetIndex >= 0) {
+            if (!Array.isArray(info.widgets_values)) info.widgets_values = [];
+            info.widgets_values[widgetIndex] = serialized;
+        }
+    };
+
+    const previousOnConfigure = node.onConfigure;
+    node.onConfigure = function (info) {
+        if (typeof previousOnConfigure === "function") previousOnConfigure.call(this, info);
+
+        // Restore the complete hidden widget snapshot when LiteGraph clones/configures a node.
+        const propertyValue = info?.properties?.tagManagerSections;
+        const widgetIndex = this.widgets?.findIndex(widget => widget.name === CONFIG_WIDGET) ?? -1;
+        const widgetValue = widgetIndex >= 0 ? info?.widgets_values?.[widgetIndex] : null;
+        const restored = typeof propertyValue === "string"
+            ? propertyValue
+            : (typeof widgetValue === "string" ? widgetValue : null);
+        if (restored !== null) {
+            source.value = restored;
+            this.properties = this.properties || {};
+            this.properties.tagManagerSections = restored;
+        }
+
+        requestAnimationFrame(() => refreshDynamicEditor(this));
+    };
+
+    // LiteGraph's clipboard clone path can configure a fresh node before the
+    // custom editor has restored its hidden widget. Copy the live section state
+    // onto the returned clone explicitly, before the clipboard serializes it.
+    const previousClone = node.clone;
+    if (typeof previousClone === "function") {
+        node.clone = function (...args) {
+            const cloned = previousClone.apply(this, args);
+            if (!cloned) return cloned;
+
+            const serialized = JSON.stringify({ version: 1, sections: state.sections });
+            cloned.properties = cloned.properties || {};
+            cloned.properties.tagManagerSections = serialized;
+
+            const clonedSource = cloned.widgets?.find(widget => widget.name === CONFIG_WIDGET);
+            if (clonedSource) clonedSource.value = serialized;
+
+            // ComfyUI's clipboard path serializes the temporary clone a second
+            // time after clone() returns. Explicitly preserve our editor payload
+            // in that second output so detached-clone state cannot drop it.
+            const clonedSerialize = cloned.serialize;
+            if (typeof clonedSerialize === "function" && !cloned.__tagManagerCloneSerializeWrapped) {
+                cloned.serialize = function (...serializeArgs) {
+                    const data = clonedSerialize.apply(this, serializeArgs);
+                    if (!data || typeof data !== "object") return data;
+
+                    const currentState = this.__tagManagerDynamicEditor;
+                    const currentSource = this.widgets?.find(widget => widget.name === CONFIG_WIDGET);
+                    const currentSerialized = currentState
+                        ? JSON.stringify({ version: 1, sections: currentState.sections })
+                        : (typeof currentSource?.value === "string"
+                            ? currentSource.value
+                            : (this.properties?.tagManagerSections || serialized));
+
+                    data.properties = {
+                        ...(data.properties || {}),
+                        tagManagerSections: currentSerialized,
+                    };
+
+                    if (Array.isArray(data.widgets_values) && Array.isArray(this.widgets)) {
+                        const sourceIndex = this.widgets.findIndex(widget =>
+                            widget.name === CONFIG_WIDGET && widget.serialize !== false
+                        );
+                        if (sourceIndex >= 0) {
+                            const serializedIndex = this.widgets
+                                .slice(0, sourceIndex)
+                                .filter(widget => widget.serialize !== false).length;
+                            data.widgets_values[serializedIndex] = currentSerialized;
+                        }
+                    }
+
+                    if (data.widgets_values_named && typeof data.widgets_values_named === "object") {
+                        data.widgets_values_named[CONFIG_WIDGET] = currentSerialized;
+                    }
+                    return data;
+                };
+                cloned.__tagManagerCloneSerializeWrapped = true;
+            }
+
+            const clonedState = cloned.__tagManagerDynamicEditor;
+            if (clonedState) {
+                clonedState.sections = parseConfig(clonedSource || { value: serialized }, clonedState.sections, serialized);
+                clonedState.histories.clear();
+                clonedState.render?.();
+            }
+            return cloned;
+        };
+    }
+
     const previousOnExecuted = node.onExecuted;
     node.onExecuted = function (message) {
         if (typeof previousOnExecuted === "function") previousOnExecuted.call(this, message);
@@ -804,7 +918,9 @@ function refreshDynamicEditor(node) {
     const state = node.__tagManagerDynamicEditor;
     const source = node.widgets?.find(widget => widget.name === CONFIG_WIDGET);
     if (!state || !source) return;
-    state.sections = parseConfig(source, state.sections);
+    const propertyConfig = node.properties?.tagManagerSections;
+    const previousSections = state.sections;
+    state.sections = parseConfig(source, state.sections, propertyConfig);
     const nodeType = node.comfyClass || node.type;
     if (nodeType === POSITIVE_NODE) {
         const quality = state.sections.find(section => section.id === "image-quality");
@@ -812,8 +928,12 @@ function refreshDynamicEditor(node) {
             quality.label = "Main Quality Tags";
             quality.defaultLabel = "Main Quality Tags";
         }
+        const subQualityDefault = previousSections.find(section => section.id === "sub-quality-tags");
+        if (subQualityDefault && !state.sections.some(section => section.id === "sub-quality-tags")) {
+            state.sections.push(normalizeSection(subQualityDefault, state.sections.length));
+        }
     }
-    source.value = JSON.stringify({ version: 1, sections: state.sections });
+    if (propertyConfig) source.value = propertyConfig;
     state.histories.clear();
     state.exactTokenCounts = false;
     state.render?.();
