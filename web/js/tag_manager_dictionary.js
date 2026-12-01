@@ -1,7 +1,7 @@
 
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
-import { invalidateTagDictionaryCache } from "./tag_manager_labels.js";
+import { invalidateTagDictionaryCache, migrateTagGroupCategories } from "./tag_manager_labels.js";
 
 const COMMAND_ID = "TAG_MANAGER.OpenDictionary";
 
@@ -45,8 +45,8 @@ function collectTagsInCategory(category,result=[]){(category?.tags||[]).forEach(
 function findTagLocation(tag,typeIndex=activePromptType){let found=null;walkCategories(getCategories(typeIndex),category=>{const index=(category.tags||[]).indexOf(tag);if(index>=0)found={category,index};});return found;}
 function collectFavoriteTags(typeIndex=activePromptType){const result=[];walkCategories(getCategories(typeIndex),(category,path)=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{if(tag?.favorite)result.push({tag,category,path});});});return result;}
 function expandSelectedCategory(category,typeIndex=activePromptType){expandedCategories.clear();if(!category)return;const path=findCategoryPath(category,typeIndex);if(path){for(let i=1;i<=path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));}}
-function getLibraryTagTextSet(typeIndex){const existing=new Set();const type=getPromptTypes()[typeIndex];if(type)walkCategories(type.categories||[],category=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{const value=tagText(tag).trim();if(value)existing.add(value.toLocaleLowerCase());});});return existing;}
-function hasTagTextInLibrary(value,typeIndex,excludeTag=null){const key=value.trim().toLocaleLowerCase();let found=false;const type=getPromptTypes()[typeIndex];if(!type)return false;walkCategories(type.categories||[],category=>{if(!found&&!isFavoritesCategory(category))found=(category.tags||[]).some(tag=>tag!==excludeTag&&tagText(tag).trim().toLocaleLowerCase()===key);});return found;}
+function getLibraryTagTextSet(typeIndex){const existing=new Set();const type=getPromptTypes()[typeIndex];if(type)walkCategories(type.categories||[],category=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{const value=tagText(tag).trim();if(value)existing.add(value);});});return existing;}
+function hasTagTextInLibrary(value,typeIndex,excludeTag=null){const key=value.trim();let found=false;const type=getPromptTypes()[typeIndex];if(!type)return false;walkCategories(type.categories||[],category=>{if(!found&&!isFavoritesCategory(category))found=(category.tags||[]).some(tag=>tag!==excludeTag&&tagText(tag).trim()===key);});return found;}
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -61,28 +61,10 @@ function showStatus(message, error = false) {
     statusElement.style.color = error ? "#ff7777" : "#a8dca8";
 }
 
-function migrateTagGroupCategories(){
- const migrate=list=>(list||[]).forEach(category=>{
-  category.categories=Array.isArray(category.categories)?category.categories:[];
-  category.tag_groups=Array.isArray(category.tag_groups)?category.tag_groups:[];
-  if(!category.categories.length&&category.tag_groups.length){
-   const groups=category.tag_groups;
-   if(groups.length===1){
-    category.name=groups[0].name||category.name;
-    groups[0].name=category.name;
-   }else{
-    category.categories=groups.map(group=>({name:group.name||"Tag Group",tag_groups:[{...group,name:group.name||"Tag Group"}],categories:[]}));
-    category.tag_groups=[];
-   }
-  }
-  migrate(category.categories);
- });
- (dictionary.prompt_types||[]).forEach(type=>migrate(type.tag_group_categories||[]));
-}
 async function loadDictionary(){
  const response=await api.fetchApi("/tag_manager/dictionary");if(!response.ok)throw Error(`HTTP ${response.status}`);
  dictionary=await response.json();if(!dictionary||!Array.isArray(dictionary.prompt_types)||dictionary.prompt_types.length!==2)throw Error("Invalid dictionary format.");
- migrateTagGroupCategories();
+ migrateTagGroupCategories(dictionary);
  selectedBulkTagIds.clear();lastTagUndo=null;activePromptType=null;selectedCategory=null;selectedGroupCategory=null;selectedGroup=null;selectedTagGroups=false;expandedCategories.clear();tagGroupsRootExpanded=[false,false];expandedGroupCategoriesByType=[new Set(),new Set()];searchText="";
 }
 function findCategoryByNamePath(names,typeIndex=activePromptType){
@@ -281,7 +263,7 @@ function addCategory(){
  if(isFavoritesCategory(selectedCategory)){showStatus("Favorites cannot contain categories.",true);return;}
  const siblings=getCategoryListForParent(selectedCategory);
  showInputDialog("Add category","","Enter category name...","Add",async value=>{
-  const name=value.trim().replace(/\\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
+  const name=value.trim().replace(/\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
   if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
   const category={name,tags:[],categories:[]};siblings.push(category);selectedCategory=category;
   const path=findCategoryPath(category);for(let i=1;i<=path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));
@@ -293,7 +275,7 @@ function renameCategory(){
  const category=selectedCategory;if(!category||isFavoritesCategory(category))return;
  const parent=findParentCategory(category),siblings=parent?parent.categories:getCategories();
  showInputDialog("Rename category",category.name,"Enter new category name...","Save",async value=>{
-  const name=value.trim().replace(/\\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
+  const name=value.trim().replace(/\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
   if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
   category.name=name;await saveDictionary();
  },30);
@@ -410,7 +392,7 @@ function addTagGroupCategory(){
  const siblings=parent?(parent.categories||(parent.categories=[])):getGroupCategories();
  const title=parent?"Create folder inside \""+parent.name+"\"":"Create folder";
  showInputDialog(title,"","Enter folder name...","Add",async value=>{
-  const name=value.trim().replace(/\\s+/g," ");
+  const name=value.trim().replace(/\s+/g," ");
   if(!name){showStatus("Folder name cannot be empty.",true);return;}
   if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
   const category={name,tag_groups:[],categories:[]};
@@ -426,7 +408,7 @@ function renameTagGroupCategory(){
  const category=selectedGroupCategory;if(!category)return;
  const parent=findParentGroupCategory(category),siblings=parent?parent.categories:getGroupCategories();
  showInputDialog("Rename folder",category.name,"Enter new folder name...","Save",async value=>{
-  const name=value.trim().replace(/\\s+/g," ");
+  const name=value.trim().replace(/\s+/g," ");
   if(!name){showStatus("Folder name cannot be empty.",true);return;}
   if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
   category.name=name;(category.tag_groups||[]).forEach(group=>group.name=name);await saveDictionary();
@@ -576,11 +558,11 @@ function removeTagFromGroup(group,tag){
 }
 
 function findTagByText(value,typeIndex=activePromptType){
- const key=String(value||"").trim().toLocaleLowerCase();let found=null;
+ const key=String(value||"").trim();let found=null;
  if(!key)return null;
  walkCategories(getCategories(typeIndex),category=>{
   if(found||isFavoritesCategory(category))return;
-  found=(category.tags||[]).find(tag=>tagText(tag).trim().toLocaleLowerCase()===key)||null;
+  found=(category.tags||[]).find(tag=>tagText(tag).trim()===key)||null;
  });
  return found;
 }
@@ -907,12 +889,12 @@ function showImportPreview(fileName, importedTags) {
    if(!siblings.includes(stage.category))siblings.push(stage.category);
   }
   const chosen=pendingTags.filter(tag=>selected.has(tag)),conflictMap=new Map(),added=[];
-  chosen.forEach(tag=>{const key=tag.trim().toLocaleLowerCase();if(!conflictMap.has(key)){const locations=findDuplicateTagLocations(tag,destination.typeIndex);if(locations.length)conflictMap.set(key,{text:tag,locations});}});
+  chosen.forEach(tag=>{const key=tag.trim();if(!conflictMap.has(key)){const locations=findDuplicateTagLocations(tag,destination.typeIndex);if(locations.length)conflictMap.set(key,{text:tag,locations});}});
   const conflicts=[...conflictMap.values()];
   const applyImportChoices=async choices=>{
-   const choiceMap=new Map(conflicts.map((item,index)=>[item.text.trim().toLocaleLowerCase(),choices[index]]));
+   const choiceMap=new Map(conflicts.map((item,index)=>[item.text.trim(),choices[index]]));
    chosen.forEach(tag=>{
-    const key=tag.trim().toLocaleLowerCase(),choice=choiceMap.get(key);
+    const key=tag.trim(),choice=choiceMap.get(key);
     if(choice==="ignore")return;
     if(choice==="delete")removeAllMatchingTags(tag,destination.typeIndex);
     const targetCollection=destination.category.tags||(destination.category.tags=[]);targetCollection.push(createTag(tag));added.push(tag);
@@ -1230,19 +1212,19 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
 // --------------------------------------------------
 
 function findDuplicateTagLocations(value,typeIndex=activePromptType){
- const key=String(value||"").trim().toLocaleLowerCase(),found=[];
+ const key=String(value||"").trim(),found=[];
  if(typeIndex===null||!key)return found;
  walkCategories(getCategories(typeIndex),(category,path)=>{
   if(isFavoritesCategory(category))return;
-  (category.tags||[]).forEach(tag=>{if(tagText(tag).trim().toLocaleLowerCase()===key)found.push({tag,category,path,names:getCategoryNamePath(category,typeIndex)||[]});});
+  (category.tags||[]).forEach(tag=>{if(tagText(tag).trim()===key)found.push({tag,category,path,names:getCategoryNamePath(category,typeIndex)||[]});});
  });
  return found;
 }
 function removeAllMatchingTags(value,typeIndex){
- const key=String(value||"").trim().toLocaleLowerCase(),removedIds=new Set();
+ const key=String(value||"").trim(),removedIds=new Set();
  walkCategories(getCategories(typeIndex),category=>{
   if(isFavoritesCategory(category))return;
-  category.tags=(category.tags||[]).filter(tag=>{if(tagText(tag).trim().toLocaleLowerCase()===key){if(tag?.id)removedIds.add(tag.id);return false;}return true;});
+  category.tags=(category.tags||[]).filter(tag=>{if(tagText(tag).trim()===key){if(tag?.id)removedIds.add(tag.id);return false;}return true;});
  });
  getTagGroups(typeIndex).forEach(group=>group.tag_ids=(group.tag_ids||[]).filter(id=>!removedIds.has(id)));
 }
@@ -1290,7 +1272,7 @@ function mergeBackupDictionary(data){
   const targetType=working.prompt_types.find(item=>item.name===type.name);if(!targetType)return;
   (type.categories||[]).forEach(category=>findOrCreateCategory(targetType.categories,category,[],typeIndex));
  });
- const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=c.text.trim().toLocaleLowerCase();if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
+ const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=c.text.trim();if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
  const uniqueSiblingCatName=(base,list)=>{
   const used=new Set((list||[]).map(c=>c.name.trim().toLocaleLowerCase()));
   if(!used.has(base.trim().toLocaleLowerCase()))return base;
@@ -1298,10 +1280,10 @@ function mergeBackupDictionary(data){
   return `${base} (${suffix})`;
  };
  const apply=async choices=>{
-  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[c.text.trim().toLocaleLowerCase(),choices[i]]));
+  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[c.text.trim(),choices[i]]));
   const tagIdMap=new Map();
   pending.forEach(item=>{
-   const key=item.tag.text.trim().toLocaleLowerCase(),choice=choiceMap.get(key);
+   const key=item.tag.text.trim(),choice=choiceMap.get(key);
    if(choice==="ignore"){const existing=findDuplicateTagLocationsInDictionary(item.tag.text,working.prompt_types[item.typeIndex])[0];if(existing&&item.tag.id)tagIdMap.set(item.tag.id,existing.tag.id);return;}
    if(choice==="delete")removeMatchingFromDictionary(item.tag.text,working.prompt_types[item.typeIndex]);
    item.target.tags.push(item.clone);if(item.tag.id)tagIdMap.set(item.tag.id,item.clone.id);
@@ -1355,18 +1337,18 @@ function mergeBackupDictionary(data){
     :(Array.isArray(type.tag_groups)&&type.tag_groups.length?[{name:"General",tag_groups:type.tag_groups,categories:[]}]:[]);
    mergeGroupTree(targetGroupCats,incomingGroupCats);
   });
-  dictionary=working;migrateTagGroupCategories();resetDictionarySelection();await saveDictionary();renderPanel();showStatus("Backup data merged successfully.");
+  dictionary=working;migrateTagGroupCategories(dictionary);resetDictionarySelection();await saveDictionary();renderPanel();showStatus("Backup data merged successfully.");
  };
  if(uniqueConflicts.length)showDuplicateResolution(uniqueConflicts,apply);else return apply([]);
 }
 function findDuplicateTagLocationsInDictionary(value,type){
- const key=String(value||"").trim().toLocaleLowerCase(),found=[];
- const walk=(categories,path=[])=>{(categories||[]).forEach(category=>{const names=[...path,category.name];(category.tags||[]).forEach(tag=>{if(tag.text.trim().toLocaleLowerCase()===key)found.push({tag,category,names});});walk(category.categories||[],names);});};
+ const key=String(value||"").trim(),found=[];
+ const walk=(categories,path=[])=>{(categories||[]).forEach(category=>{const names=[...path,category.name];(category.tags||[]).forEach(tag=>{if(tag.text.trim()===key)found.push({tag,category,names});});walk(category.categories||[],names);});};
  walk(type?.categories||[]);return found;
 }
 function removeMatchingFromDictionary(value,type){
- const key=String(value||"").trim().toLocaleLowerCase(),ids=new Set();
- const walk=categories=>(categories||[]).forEach(category=>{category.tags=(category.tags||[]).filter(tag=>{if(tag.text.trim().toLocaleLowerCase()===key){ids.add(tag.id);return false;}return true;});walk(category.categories||[]);});
+ const key=String(value||"").trim(),ids=new Set();
+ const walk=categories=>(categories||[]).forEach(category=>{category.tags=(category.tags||[]).filter(tag=>{if(tag.text.trim()===key){ids.add(tag.id);return false;}return true;});walk(category.categories||[]);});
  walk(type.categories);
  const walkGroupCats=cats=>(cats||[]).forEach(cat=>{(cat.tag_groups||[]).forEach(group=>group.tag_ids=(group.tag_ids||[]).filter(id=>!ids.has(id)));walkGroupCats(cat.categories||[]);});
  walkGroupCats(type.tag_group_categories||[]);
@@ -1457,7 +1439,7 @@ function importDictionaryBackup(){
      showStatus("Replacing dictionary...");
      const response=await api.fetchApi("/tag_manager/dictionary",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
      const result=await response.json();if(!response.ok||!result.success)throw Error(result.error||`HTTP ${response.status}`);
-     dictionary=result.dictionary;migrateTagGroupCategories();invalidateTagDictionaryCache();resetDictionarySelection();renderPanel();showStatus("Dictionary backup replaced successfully.");
+     dictionary=result.dictionary;migrateTagGroupCategories(dictionary);invalidateTagDictionaryCache();resetDictionarySelection();renderPanel();showStatus("Dictionary backup replaced successfully.");
     }catch(error){console.error("[TAG_MANAGER] Backup import failed:",error);showStatus(`Import failed: ${error.message}`,true);}
    });
   }catch(error){showStatus(`Backup import failed: ${error.message}`,true);}
