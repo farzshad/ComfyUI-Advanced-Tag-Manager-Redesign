@@ -9,7 +9,7 @@ except ImportError:
 POSITIVE_DEFAULT_SECTIONS = [
     {
         "id": "image-quality",
-        "label": "Image Quality",
+        "label": "Main Quality Tags",
         "description": "Resolution, rendering style, and visual clarity.",
         "text": "",
         "enabled": True,
@@ -79,6 +79,14 @@ POSITIVE_DEFAULT_SECTIONS = [
         "enabled": True,
         "collapsed": False,
     },
+    {
+        "id": "sub-quality-tags",
+        "label": "Sub Quality Tags",
+        "description": "Additional quality and refinement tags.",
+        "text": "",
+        "enabled": True,
+        "collapsed": False,
+    },
 ]
 
 NEGATIVE_DEFAULT_SECTIONS = [
@@ -140,16 +148,19 @@ def _read_sections(sections_json, defaults):
             "label": raw.get("label") if isinstance(raw.get("label"), str) else "",
             "text": raw.get("text") if isinstance(raw.get("text"), str) else "",
             "enabled": raw.get("enabled") is not False,
+            "break_after": raw.get("break_after") is True,
         })
     return sections
 
 
 def _format_enabled_sections(sections):
-    tags = []
+    parts = []
     seen = set()
     for section in sections:
         if not section["enabled"]:
             continue
+
+        section_tags = []
         for part in re.split(r"[,\r\n]+", section["text"] or ""):
             tag = re.sub(r"\s+", " ", part).strip()
             if not tag:
@@ -158,8 +169,14 @@ def _format_enabled_sections(sections):
             if key in seen:
                 continue
             seen.add(key)
-            tags.append(tag)
-    return ", ".join(tags)
+            section_tags.append(tag)
+
+        if section_tags:
+            parts.extend(section_tags)
+            if section.get("break_after"):
+                parts.append("BREAK")
+
+    return ", ".join(parts).replace(", BREAK,", ", BREAK")
 
 
 def _combine_prompt(prompt_text, sections):
