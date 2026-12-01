@@ -827,7 +827,20 @@ function refreshDynamicEditor(node) {
     const source = node.widgets?.find(widget => widget.name === CONFIG_WIDGET);
     if (!state || !source) return;
     const propertyConfig = node.properties?.tagManagerSections;
+    const previousSections = state.sections;
     state.sections = parseConfig(source, state.sections, propertyConfig);
+    const nodeType = node.comfyClass || node.type;
+    if (nodeType === POSITIVE_NODE) {
+        const quality = state.sections.find(section => section.id === "image-quality");
+        if (quality && quality.label === "Image Quality") {
+            quality.label = "Main Quality Tags";
+            quality.defaultLabel = "Main Quality Tags";
+        }
+        const subQualityDefault = previousSections.find(section => section.id === "sub-quality-tags");
+        if (subQualityDefault && !state.sections.some(section => section.id === "sub-quality-tags")) {
+            state.sections.push(normalizeSection(subQualityDefault, state.sections.length));
+        }
+    }
     if (propertyConfig) source.value = propertyConfig;
     state.histories.clear();
     state.exactTokenCounts = false;
