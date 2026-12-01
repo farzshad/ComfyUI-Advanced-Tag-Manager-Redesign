@@ -10,7 +10,7 @@ import {
 const POSITIVE_NODE = "AdvancedPositivePromptEncoder";
 const NEGATIVE_NODE = "AdvancedNegativePromptEncoder";
 const CONFIG_WIDGET = "sections_json";
-const MIN_NODE_WIDTH = 320;
+const MIN_NODE_WIDTH = 350;
 const BUTTON_SIZE = 25;
 
 const style = document.createElement("style");
@@ -139,6 +139,11 @@ function promptSnapshot(node, sections) {
 function configureDynamicPromptNode(node, fitInitialSize) {
     const nodeType = node.comfyClass || node.type;
     if (nodeType !== POSITIVE_NODE && nodeType !== NEGATIVE_NODE) return;
+    // The BREAK control adds 29px to the first-row controls; restore that width
+    // so section labels retain their previous usable space.
+    if ((node.size?.[0] || 0) < MIN_NODE_WIDTH) {
+        node.setSize([MIN_NODE_WIDTH, node.size?.[1] || 120]);
+    }
     if (!node.widgets || typeof node.addDOMWidget !== "function") return;
     if (node.__tagManagerDynamicEditor) return;
 
@@ -810,6 +815,32 @@ function configureDynamicPromptNode(node, fitInitialSize) {
 
         requestAnimationFrame(() => refreshDynamicEditor(this));
     };
+
+    // LiteGraph's clipboard clone path can configure a fresh node before the
+    // custom editor has restored its hidden widget. Copy the live section state
+    // onto the returned clone explicitly, before the clipboard serializes it.
+    const previousClone = node.clone;
+    if (typeof previousClone === "function") {
+        node.clone = function (...args) {
+            const cloned = previousClone.apply(this, args);
+            if (!cloned) return cloned;
+
+            const serialized = JSON.stringify({ version: 1, sections: state.sections });
+            cloned.properties = cloned.properties || {};
+            cloned.properties.tagManagerSections = serialized;
+
+            const clonedSource = cloned.widgets?.find(widget => widget.name === CONFIG_WIDGET);
+            if (clonedSource) clonedSource.value = serialized;
+
+            const clonedState = cloned.__tagManagerDynamicEditor;
+            if (clonedState) {
+                clonedState.sections = parseConfig(clonedSource || { value: serialized }, clonedState.sections, serialized);
+                clonedState.histories.clear();
+                clonedState.render?.();
+            }
+            return cloned;
+        };
+    }
 
     const previousOnExecuted = node.onExecuted;
     node.onExecuted = function (message) {
