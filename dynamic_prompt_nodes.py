@@ -303,7 +303,11 @@ class _BaseDynamicPromptEncoder:
 
         conditioning = _encode_prompt_with_break(clip, combined_prompt)
 
-        total_count = _count_clip_tokens(clip, combined_prompt)
+        total_count = sum(
+            _count_clip_tokens(clip, segment)
+            for segment in re.split(r"\s+BREAK\s+", combined_prompt.strip())
+            if segment.strip()
+        )
         section_counts = [
             {"id": section["id"], "count": _count_clip_tokens(clip, section["text"])}
             for section in sections
