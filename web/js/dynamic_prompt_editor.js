@@ -1,5 +1,6 @@
 import { app } from "../../../scripts/app.js";
 import {
+    loadTagDictionary,
     appendGroupTags,
     openDictionaryTagGroupPicker,
     collectDynamicPromptAutocompleteTags,
