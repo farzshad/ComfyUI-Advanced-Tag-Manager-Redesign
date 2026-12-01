@@ -8,6 +8,36 @@ export function invalidateTagDictionaryCache() {
     tagDictionaryPromise = null;
 }
 
+// Keep legacy Tag Group data in the same folder structure wherever it is read.
+// This migration is performed in memory; normal dictionary saving persists it.
+export function migrateTagGroupCategories(data) {
+    if (!data || !Array.isArray(data.prompt_types)) return data;
+
+    const migrate = list => (list || []).forEach(category => {
+        category.categories = Array.isArray(category.categories) ? category.categories : [];
+        category.tag_groups = Array.isArray(category.tag_groups) ? category.tag_groups : [];
+
+        if (!category.categories.length && category.tag_groups.length) {
+            const groups = category.tag_groups;
+            if (groups.length === 1) {
+                category.name = groups[0].name || category.name;
+                groups[0].name = category.name;
+            } else {
+                category.categories = groups.map(group => ({
+                    name: group.name || "Tag Group",
+                    tag_groups: [{ ...group, name: group.name || "Tag Group" }],
+                    categories: [],
+                }));
+                category.tag_groups = [];
+            }
+        }
+        migrate(category.categories);
+    });
+
+    data.prompt_types.forEach(type => migrate(type.tag_group_categories || []));
+    return data;
+}
+
 export function loadTagDictionary() {
     if (!tagDictionaryPromise) {
         tagDictionaryPromise = api.fetchApi("/tag_manager/dictionary")
@@ -19,7 +49,7 @@ export function loadTagDictionary() {
                 if (!data || !Array.isArray(data.prompt_types)) {
                     throw new Error("Invalid tag dictionary.");
                 }
-                return data;
+                return migrateTagGroupCategories(data);
             })
             .catch(error => {
                 console.warn("TAG MANAGER: Could not load tag groups.", error);
@@ -88,7 +118,7 @@ export function appendGroupTags(textarea, source, node, texts) {
         .split(/[,\r\n]+/)
         .forEach(part => {
             const value = part.replace(/\s+/g, " ").trim();
-            const key = value.toLocaleLowerCase();
+            const key = value;
             if (value && !seen.has(key)) {
                 seen.add(key);
                 values.push(value);
@@ -97,7 +127,7 @@ export function appendGroupTags(textarea, source, node, texts) {
 
     texts.forEach(part => {
         const value = String(part || "").replace(/\s+/g, " ").trim();
-        const key = value.toLocaleLowerCase();
+        const key = value;
         if (value && !seen.has(key)) {
             seen.add(key);
             values.push(value);
@@ -166,7 +196,7 @@ export function collectDynamicPromptAutocompleteTags(dictionary, nodeType, query
 
     const seen = new Set();
     return matches.filter(item => {
-        const key = item.text.toLocaleLowerCase();
+        const key = item.text;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -179,7 +209,7 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json();
     }).then(dictionary => {
-        tagDictionaryPromise = Promise.resolve(dictionary);
+        tagDictionaryPromise = Promise.resolve(migrateTagGroupCategories(dictionary));
         const promptType = (dictionary.prompt_types || []).find(item => item.name === expectedPromptType);
         if (!promptType) throw new Error(`Missing ${expectedPromptType} library.`);
 
@@ -290,7 +320,7 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
             const values = [];
             const seen = new Set();
             folderGroups(folder).forEach(group => findTagTexts(group).forEach(text => {
-                const key = text.toLocaleLowerCase();
+                const key = text;
                 if (text && !seen.has(key)) {
                     seen.add(key);
                     values.push(text);
@@ -314,7 +344,7 @@ export function openDictionaryTagGroupPicker(nodeType, textarea, source, node) {
                     tagsPanel.appendChild(empty);
                 }
                 values.forEach(text => {
-                    const key = text.toLocaleLowerCase();
+                    const key = text;
                     const chip = button(text, selected.has(key) ? "Remove from selection" : "Select tag");
                     Object.assign(chip.style, { borderRadius:"15px", padding:"6px 10px", background:selected.has(key) ? "var(--input-text,#ddd)" : "var(--comfy-menu-bg,#303030)", color:selected.has(key) ? "var(--comfy-menu-bg,#222)" : "var(--input-text,#ddd)", overflowWrap:"anywhere", whiteSpace:"normal" });
                     chip.addEventListener("click", () => {
@@ -394,7 +424,7 @@ export function openDictionaryTagPicker(nodeType, textarea, source, node) {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.json();
     }).then(dictionary => {
-        tagDictionaryPromise = Promise.resolve(dictionary);
+        tagDictionaryPromise = Promise.resolve(migrateTagGroupCategories(dictionary));
         const promptType = (dictionary.prompt_types || []).find(item => item.name === expectedPromptType);
         if (!promptType) throw new Error(`Missing ${expectedPromptType} library.`);
 
@@ -524,7 +554,7 @@ export function openDictionaryTagPicker(nodeType, textarea, source, node) {
                 const index = selected.findIndex(item => item.id === tag.id);
                 if (index >= 0) selected.splice(index,1);
                 selectedIds.delete(tag.id);
-            } else if (!selected.some(item => item.text.toLocaleLowerCase() === tag.text.toLocaleLowerCase())) {
+            } else if (!selected.some(item => item.text === tag.text)) {
                 selected.push(tag); selectedIds.add(tag.id);
             }
             renderSelected(); renderTagList();
