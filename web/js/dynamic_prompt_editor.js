@@ -832,6 +832,40 @@ function configureDynamicPromptNode(node, fitInitialSize) {
             const clonedSource = cloned.widgets?.find(widget => widget.name === CONFIG_WIDGET);
             if (clonedSource) clonedSource.value = serialized;
 
+            // ComfyUI's clipboard path serializes the temporary clone a second
+            // time after clone() returns. Explicitly preserve our editor payload
+            // in that second output so detached-clone state cannot drop it.
+            const clonedSerialize = cloned.serialize;
+            if (typeof clonedSerialize === "function" && !cloned.__tagManagerCloneSerializeWrapped) {
+                cloned.serialize = function (...serializeArgs) {
+                    const data = clonedSerialize.apply(this, serializeArgs);
+                    if (!data || typeof data !== "object") return data;
+
+                    data.properties = {
+                        ...(data.properties || {}),
+                        tagManagerSections: serialized,
+                    };
+
+                    if (Array.isArray(data.widgets_values) && Array.isArray(this.widgets)) {
+                        const sourceIndex = this.widgets.findIndex(widget =>
+                            widget.name === CONFIG_WIDGET && widget.serialize !== false
+                        );
+                        if (sourceIndex >= 0) {
+                            const serializedIndex = this.widgets
+                                .slice(0, sourceIndex)
+                                .filter(widget => widget.serialize !== false).length;
+                            data.widgets_values[serializedIndex] = serialized;
+                        }
+                    }
+
+                    if (data.widgets_values_named && typeof data.widgets_values_named === "object") {
+                        data.widgets_values_named[CONFIG_WIDGET] = serialized;
+                    }
+                    return data;
+                };
+                cloned.__tagManagerCloneSerializeWrapped = true;
+            }
+
             const clonedState = cloned.__tagManagerDynamicEditor;
             if (clonedState) {
                 clonedState.sections = parseConfig(clonedSource || { value: serialized }, clonedState.sections, serialized);
