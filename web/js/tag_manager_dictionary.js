@@ -280,9 +280,9 @@ function addCategory(){
  if(selectedTagGroups||selectedGroup||selectedGroupCategory){showStatus("Use the Tag Groups controls to create or manage group categories.",true);return;}
  if(isFavoritesCategory(selectedCategory)){showStatus("Favorites cannot contain categories.",true);return;}
  const siblings=getCategoryListForParent(selectedCategory);
- showInputDialog("Add category","","Enter folder name...","Add",async value=>{
-  const name=value.trim().replace(/\s+/g," ");if(!name){showStatus("Folder name cannot be empty.",true);return;}
-  if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
+ showInputDialog("Add category","","Enter category name...","Add",async value=>{
+  const name=value.trim().replace(/\\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
+  if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
   const category={name,tags:[],categories:[]};siblings.push(category);selectedCategory=category;
   const path=findCategoryPath(category);for(let i=1;i<=path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));
   searchText="";overlay.querySelector(".tm-search").value="";await saveDictionary();
@@ -292,37 +292,11 @@ function findParentCategory(target,typeIndex=activePromptType,list=getCategories
 function renameCategory(){
  const category=selectedCategory;if(!category||isFavoritesCategory(category))return;
  const parent=findParentCategory(category),siblings=parent?parent.categories:getCategories();
- showInputDialog("Rename category",category.name,"Enter new folder name...","Save",async value=>{
-  const name=value.trim().replace(/\s+/g," ");if(!name){showStatus("Folder name cannot be empty.",true);return;}
-  if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
+ showInputDialog("Rename category",category.name,"Enter new category name...","Save",async value=>{
+  const name=value.trim().replace(/\\s+/g," ");if(!name){showStatus("Category name cannot be empty.",true);return;}
+  if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
   category.name=name;await saveDictionary();
  },30);
-}
-async function moveCategoryToParent(category,newParent,destType,sourceType=destType){
- if(!category||isFavoritesCategory(category)||isFavoritesCategory(newParent))return;
- const sourcePath=findCategoryPath(category,sourceType);if(!sourcePath||newParent===category)return;
- const destPath=newParent?findCategoryPath(newParent,destType):[];
- if(destPath&&sourceType===destType&&isDescendantPath(destPath,sourcePath)){showStatus("A category cannot be moved inside itself or one of its descendants.",true);return;}
- const oldParent=getCategoryAtPath(sourcePath.slice(0,-1),sourceType),sourceList=oldParent?oldParent.categories:getCategories(sourceType),oldIndex=sourcePath[sourcePath.length-1];
- const destinationList=newParent?(newParent.categories||=[]):getCategories(destType);
- if(destinationList.some(item=>item!==category&&item.name.toLocaleLowerCase()===category.name.toLocaleLowerCase())){showStatus("A category with that name already exists at the destination.",true);return;}
- sourceList.splice(oldIndex,1);if(newParent&&!(newParent.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0))newParent.tag_groups=[];destinationList.push(category);activePromptType=destType;selectedCategory=category;expandedCategories.clear();
- const path=findCategoryPath(category,destType);for(let i=1;i<path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));
- await saveDictionary();showStatus(`Moved "${category.name}" inside "${newParent?.name||"the main category level"}".`);
-}
-async function moveCategoryToPosition(category,target,position,destType,sourceType=destType){
- if(!category||!target||category===target||isFavoritesCategory(category)||isFavoritesCategory(target))return;
- const sourcePath=findCategoryPath(category,sourceType),targetPath=findCategoryPath(target,destType);if(!sourcePath||!targetPath)return;
- if(sourceType===destType&&isDescendantPath(targetPath,sourcePath)){showStatus("A category cannot be placed relative to one of its own descendants.",true);return;}
- const sourceParent=getCategoryAtPath(sourcePath.slice(0,-1),sourceType),sourceList=sourceParent?sourceParent.categories:getCategories(sourceType),sourceIndex=sourcePath[sourcePath.length-1];
- const destinationParent=getCategoryAtPath(targetPath.slice(0,-1),destType),destinationList=destinationParent?destinationParent.categories:getCategories(destType);
- if(destinationList.some(item=>item!==category&&item.name.toLocaleLowerCase()===category.name.toLocaleLowerCase())){showStatus("A category with that name already exists at the destination level.",true);return;}
- let insertionIndex=targetPath[targetPath.length-1]+(position==="after"?1:0);const sameList=sourceList===destinationList;
- if(sameList&&sourceIndex<insertionIndex)insertionIndex--;if(sameList&&sourceIndex===insertionIndex)return;
- sourceList.splice(sourceIndex,1);destinationList.splice(Math.max(0,Math.min(insertionIndex,destinationList.length)),0,category);
- activePromptType=destType;selectedCategory=category;expandedCategories.clear();const nextPath=findCategoryPath(category,destType);
- if(nextPath)for(let i=1;i<nextPath.length;i++)expandedCategories.add(categoryPathKey(nextPath.slice(0,i)));
- await saveDictionary();showStatus(`Reordered "${category.name}" successfully.`);
 }
 function deleteCategory(){
  const category=selectedCategory;if(!category||isFavoritesCategory(category))return;
@@ -432,24 +406,19 @@ async function undoLastTagAction(){
 function addTagGroupCategory(){
  if(activePromptType===null){showStatus("Open Positive or Negative Prompts first.",true);return;}
  const parent=selectedGroupCategory&&!selectedTagGroups?selectedGroupCategory:null;
- if(parent&&(parent.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0)){showStatus(`"${parent.name}" already contains tag chips and cannot also contain nested folders.`,true);return;}
+ if(parent&&(parent.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0)){showStatus("\""+parent.name+"\" already contains tag chips and cannot also contain nested folders.",true);return;}
  const siblings=parent?(parent.categories||(parent.categories=[])):getGroupCategories();
- const title=parent?`Create folder inside "${parent.name}"`:"Create folder";
+ const title=parent?"Create folder inside \""+parent.name+"\"":"Create folder";
  showInputDialog(title,"","Enter folder name...","Add",async value=>{
-  const name=value.trim().replace(/\s+/g," ");
-  if(!name){showStatus("Category name cannot be empty.",true);return;}
-  if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
+  const name=value.trim().replace(/\\s+/g," ");
+  if(!name){showStatus("Folder name cannot be empty.",true);return;}
+  if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
   const category={name,tag_groups:[],categories:[]};
   if(parent)parent.tag_groups=[];
   siblings.push(category);
-  selectedCategory=null;
-  selectedTagGroups=false;
-  selectedGroup=null;
-  selectedGroupCategory=category;
+  selectedCategory=null;selectedTagGroups=false;selectedGroup=null;selectedGroupCategory=category;
   expandGroupCategoryBranch(category,activePromptType);
-  searchText="";
-  const searchEl=overlay.querySelector(".tm-search");
-  if(searchEl)searchEl.value="";
+  searchText="";const searchEl=overlay.querySelector(".tm-search");if(searchEl)searchEl.value="";
   await saveDictionary();
  },30);
 }
@@ -457,9 +426,9 @@ function renameTagGroupCategory(){
  const category=selectedGroupCategory;if(!category)return;
  const parent=findParentGroupCategory(category),siblings=parent?parent.categories:getGroupCategories();
  showInputDialog("Rename folder",category.name,"Enter new folder name...","Save",async value=>{
-  const name=value.trim().replace(/\s+/g," ");
-  if(!name){showStatus("Category name cannot be empty.",true);return;}
-  if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A category with this name already exists at this level.",true);return;}
+  const name=value.trim().replace(/\\s+/g," ");
+  if(!name){showStatus("Folder name cannot be empty.",true);return;}
+  if(siblings.some(item=>item!==category&&item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A folder with this name already exists at this level.",true);return;}
   category.name=name;(category.tag_groups||[]).forEach(group=>group.name=name);await saveDictionary();
  },30);
 }
