@@ -124,9 +124,12 @@ function connectedPromptText(node) {
 function promptSnapshot(node, sections) {
     return JSON.stringify({
         external: connectedPromptText(node),
-        sections: sections.map(section => ({
+        sections: sections.map((section, index) => ({
+            index,
             id: section.id,
+            label: section.label,
             enabled: section.enabled,
+            break_after: section.break_after,
             text: section.text,
         })),
     });
@@ -383,7 +386,7 @@ function configureDynamicPromptNode(node, fitInitialSize) {
                     render();
                 });
 
-                const brake = createButton("B", section.break_after ? "BREAK after this section: ON" : "BREAK after this section: OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
+                const brake = createButton("B", section.break_after ? "BREAK : ON" : "BREAK : OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
                 brake.addEventListener("click", () => {
                     section.break_after = !section.break_after;
                     saveConfig();
@@ -456,7 +459,7 @@ function configureDynamicPromptNode(node, fitInitialSize) {
 
             const addTag = createButton("+", "Add Tag", "tag-manager-dynamic-quick");
             const addGroup = createButton("+G", "Pick Tag Group", "tag-manager-dynamic-quick");
-            const brake = createButton("B", section.break_after ? "BREAK after this section: ON" : "BREAK after this section: OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
+            const brake = createButton("B", section.break_after ? "BREAK : ON" : "BREAK : OFF", "tag-manager-dynamic-brake" + (section.break_after ? " tag-manager-dynamic-brake-on" : ""));
             brake.addEventListener("click", () => {
                 section.break_after = !section.break_after;
                 saveConfig();
@@ -777,11 +780,13 @@ function configureDynamicPromptNode(node, fitInitialSize) {
         if (typeof previousOnSerialize === "function") previousOnSerialize.call(this, info);
 
         // Write both copies directly into LiteGraph's serialization payload.
-        const serialized = source.value;
+        const serialized = JSON.stringify({ version: 1, sections: state.sections });
+        source.value = serialized;
         info.properties = info.properties || {};
         info.properties.tagManagerSections = serialized;
         const widgetIndex = this.widgets?.indexOf(source) ?? -1;
-        if (widgetIndex >= 0 && Array.isArray(info.widgets_values)) {
+        if (widgetIndex >= 0) {
+            if (!Array.isArray(info.widgets_values)) info.widgets_values = [];
             info.widgets_values[widgetIndex] = serialized;
         }
     };
@@ -789,6 +794,20 @@ function configureDynamicPromptNode(node, fitInitialSize) {
     const previousOnConfigure = node.onConfigure;
     node.onConfigure = function (info) {
         if (typeof previousOnConfigure === "function") previousOnConfigure.call(this, info);
+
+        // Restore the complete hidden widget snapshot when LiteGraph clones/configures a node.
+        const propertyValue = info?.properties?.tagManagerSections;
+        const widgetIndex = this.widgets?.findIndex(widget => widget.name === CONFIG_WIDGET) ?? -1;
+        const widgetValue = widgetIndex >= 0 ? info?.widgets_values?.[widgetIndex] : null;
+        const restored = typeof propertyValue === "string"
+            ? propertyValue
+            : (typeof widgetValue === "string" ? widgetValue : null);
+        if (restored !== null) {
+            source.value = restored;
+            this.properties = this.properties || {};
+            this.properties.tagManagerSections = restored;
+        }
+
         requestAnimationFrame(() => refreshDynamicEditor(this));
     };
 
