@@ -1330,7 +1330,7 @@ function mergeBackupDictionary(data){
   const tagIdMap=new Map();
   pending.forEach(item=>{
    const key=JSON.stringify([item.typeIndex,item.tag.text.trim().toLocaleLowerCase()]),choice=choiceMap.get(key);
-   if(choice==="ignore"){const existing=findDuplicateTagLocationsInDictionary(item.tag.text,working.prompt_types[item.typeIndex])[0];if(existing&&item.tag.id)tagIdMap.set(item.tag.id,existing.tag.id);return;}
+   if(choice==="ignore"){const matches=findDuplicateTagLocationsInDictionary(item.tag.text,working.prompt_types[item.typeIndex]);const existing=matches.find(location=>location.tag.text.trim()===item.tag.text.trim())||matches[0];if(existing&&item.tag.id)tagIdMap.set(item.tag.id,existing.tag.id);return;}
    if(choice==="delete")removeMatchingFromDictionary(item.tag.text,working.prompt_types[item.typeIndex]);
    item.target.tags.push(item.clone);if(item.tag.id)tagIdMap.set(item.tag.id,item.clone.id);
   });
