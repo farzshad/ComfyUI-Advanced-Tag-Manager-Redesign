@@ -1368,6 +1368,9 @@ function mergeBackupDictionary(data){
     const incGroups=incCat.tag_groups||[];
     let targetCat=targetList.find(c=>c.name.trim().toLocaleLowerCase()===incCat.name.trim().toLocaleLowerCase())||null;
     if(targetCat){
+     if((typeof targetCat.description!=="string"||!targetCat.description.trim())&&typeof incCat.description==="string"){
+      targetCat.description=incCat.description;
+     }
      const targetHasChildren=(targetCat.categories||[]).length>0;
      const targetHasGroups=(targetCat.tag_groups||[]).length>0;
      if(targetHasGroups&&incHasChildren){
