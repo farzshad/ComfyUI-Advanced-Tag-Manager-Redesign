@@ -10,6 +10,31 @@ import {
 const POSITIVE_NODE = "AdvancedPositivePromptEncoder";
 const NEGATIVE_NODE = "AdvancedNegativePromptEncoder";
 const CONFIG_WIDGET = "sections_json";
+
+// Keep frontend fallbacks for ComfyUI's multiline STRING customtext widget.
+// Its backend default is stored in the DOM value, not consistently exposed as
+// widget.options.default. These are used only when a newly-created node has no
+// usable section configuration yet.
+const DEFAULT_SECTION_DEFINITIONS = {
+    [POSITIVE_NODE]: [
+        { id: "image-quality", label: "Main Quality Tags", description: "Resolution, rendering style, and visual clarity.", text: "", enabled: true, collapsed: false },
+        { id: "scene-heading", label: "Scene Heading", description: "Location, setting, and time of day.", text: "", enabled: true, collapsed: false },
+        { id: "camera-setup", label: "Camera Setup", description: "Shot type, angle, lens, and framing.", text: "", enabled: true, collapsed: false },
+        { id: "identity", label: "Identity", description: "Character's name, age, and gender.", text: "", enabled: true, collapsed: false },
+        { id: "traits", label: "Traits", description: "Permanent physical features like hair, eyes, and build.", text: "", enabled: true, collapsed: false },
+        { id: "outfit", label: "Outfit", description: "Clothing, footwear, and wearable accessories.", text: "", enabled: true, collapsed: false },
+        { id: "staging", label: "Staging", description: "Scene placement and relations to others.", text: "", enabled: true, collapsed: false },
+        { id: "action", label: "Action", description: "Current pose, movement, or activity.", text: "", enabled: true, collapsed: false },
+        { id: "props", label: "Props", description: "Standalone objects and items in the scene.", text: "", enabled: true, collapsed: false },
+        { id: "sub-quality-tags", label: "Sub Quality Tags", description: "Additional quality and refinement tags.", text: "", enabled: true, collapsed: false },
+    ],
+    [NEGATIVE_NODE]: [
+        { id: "image-quality-problems", label: "Image Quality Problems", description: "Blur, noise, artifacts, and low resolution.", text: "", enabled: true, collapsed: false },
+        { id: "anatomy-problems", label: "Anatomy Problems", description: "Extra limbs, bad hands, and distorted faces.", text: "", enabled: true, collapsed: false },
+        { id: "style-problems", label: "Style Problems", description: "Unintended art styles, filters, or color shifts.", text: "", enabled: true, collapsed: false },
+        { id: "unwanted-objects", label: "Unwanted Objects", description: "Distracting items, watermarks, text, and background clutter.", text: "", enabled: true, collapsed: false },
+    ],
+};
 const MIN_NODE_WIDTH = 350;
 const BUTTON_SIZE = 25;
 
@@ -196,23 +221,37 @@ function configureDynamicPromptNode(node, fitInitialSize) {
         return;
     }
 
-    let defaults = [];
+    const fallbackDefaults = DEFAULT_SECTION_DEFINITIONS[nodeType] || [];
+    let defaults = fallbackDefaults;
     const widgetDefault = source.options?.default;
-    if (Array.isArray(widgetDefault)) {
+    if (Array.isArray(widgetDefault) && widgetDefault.length) {
         defaults = widgetDefault;
     } else if (typeof widgetDefault === "string") {
         try {
             const parsedDefault = JSON.parse(widgetDefault);
-            if (Array.isArray(parsedDefault?.sections)) {
+            if (Array.isArray(parsedDefault?.sections) && parsedDefault.sections.length) {
                 defaults = parsedDefault.sections;
             }
         } catch (error) {
             console.warn("TAG MANAGER: Could not parse default section configuration.", error);
         }
     }
+
+    const storedConfig = readConfigData(source);
     const storedVersion = getConfigVersion(source, nodeType);
+
+    // nodeCreated also runs while workflows are being reconstructed, before
+    // their saved widget values are restored. Seed only the initial editor when
+    // it has no sections; loadedGraphNode/onConfigure will then reapply the
+    // workflow's saved value. A saved empty list is preserved on loaded nodes.
+    const needsInitialDefaults = fitInitialSize &&
+        (!storedConfig || storedConfig.sections.length === 0);
+    const initialSections = needsInitialDefaults
+        ? defaults.map((raw, index) => normalizeSection(raw, index))
+        : parseConfig(source, defaults, nodeType);
+
     const initialData = migrateSections(
-        parseConfig(source, defaults, nodeType),
+        initialSections,
         defaults,
         nodeType,
         storedVersion
