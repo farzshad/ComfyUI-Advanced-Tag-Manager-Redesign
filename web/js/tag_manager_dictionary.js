@@ -968,14 +968,22 @@ dialog.appendChild(heading);
 // TAG LIST
 // --------------------------------------------------
 
-function addTagRow(container,tag,categoryName=null){
+function addTagRow(container,tag,categoryName=null,isFavoritesView=false){
  const row=el("div","tm-tag-row"),info=el("div","tm-tag-information");info.appendChild(el("div","tm-tag-text",tagText(tag)));if(categoryName)info.appendChild(el("div","tm-tag-category",categoryName));
  const actions=el("div","tm-tag-actions");
  const favorite=button(tag?.favorite?"★":"☆",()=>toggleFavorite(tag),"tm-tag-icon tm-tag-favorite");favorite.title=tag?.favorite?"Remove from Favorites":"Add to Favorites";favorite.setAttribute("aria-label",favorite.title);if(tag?.favorite)favorite.classList.add("tm-is-favorite");
- const edit=button("✎",()=>editTag(tag),"tm-tag-icon");edit.title="Edit tag";edit.setAttribute("aria-label",edit.title);actions.append(favorite,edit);
- const select=el("input","tm-bulk-tag-checkbox");select.type="checkbox";select.checked=selectedBulkTagIds.has(tag.id);select.title="Select tag for bulk actions";select.setAttribute("aria-label",select.title);
- select.addEventListener("change",()=>{if(select.checked)selectedBulkTagIds.add(tag.id);else selectedBulkTagIds.delete(tag.id);renderPanel();});
- row.append(info,actions,select);container.appendChild(row);
+ actions.appendChild(favorite);
+ if(!isFavoritesView){
+  const edit=button("✎",()=>editTag(tag),"tm-tag-icon");edit.title="Edit tag";edit.setAttribute("aria-label",edit.title);actions.appendChild(edit);
+  const select=el("input","tm-bulk-tag-checkbox");select.type="checkbox";select.checked=selectedBulkTagIds.has(tag.id);select.title="Select tag for bulk actions";select.setAttribute("aria-label",select.title);
+  select.addEventListener("change",()=>{if(select.checked)selectedBulkTagIds.add(tag.id);else selectedBulkTagIds.delete(tag.id);renderPanel();});
+  row.append(info,actions,select);
+ }else{
+  // Favorites are a safe, read-only list except for removing a favorite.
+  // Hide rename/edit and bulk-selection controls in both prompt libraries.
+  row.append(info,actions);
+ }
+ container.appendChild(row);
 }
 
 // RENDER PANEL// --------------------------------------------------
@@ -1245,7 +1253,7 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
  if(isFavoritesCategory(selectedCategory)){
   title.textContent=`★ Favorites (${collectFavoriteTags().length} tags)`;const favorites=collectFavoriteTags();
   if(!favorites.length)tagList.appendChild(el("div","tm-empty","No favorites yet. Click the star beside any tag to add it here."));
-  favorites.forEach(item=>{const trail=item.path.map((_,i)=>getCategoryAtPath(item.path.slice(0,i+1))?.name).filter(Boolean).join(" › ");addTagRow(tagList,item.tag,trail);});return;
+  favorites.forEach(item=>{const trail=item.path.map((_,i)=>getCategoryAtPath(item.path.slice(0,i+1))?.name).filter(Boolean).join(" › ");addTagRow(tagList,item.tag,trail,true);});return;
  }
  title.textContent=`${selectedCategory.name} (${recursiveTagCount(selectedCategory)} tags)`;const tags=selectedCategory.tags||[];
  if(!tags.length)tagList.appendChild(el("div","tm-empty","No tags in this category yet. Use + Add tag to add one."));
