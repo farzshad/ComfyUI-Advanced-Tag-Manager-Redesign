@@ -404,7 +404,7 @@ function addTagGroupCategory(){
   const name=value.trim().replace(/\s+/g," ");
   if(!name){showStatus("Tag Group name cannot be empty.",true);return;}
   if(siblings.some(item=>item.name.toLocaleLowerCase()===name.toLocaleLowerCase())){showStatus("A Tag Group with this name already exists at this level.",true);return;}
-  const category={name,tag_groups:[],categories:[]};
+  const category={name,description:"",tag_groups:[],categories:[]};
   if(parent)parent.tag_groups=[];
   siblings.push(category);
   selectedCategory=null;selectedTagGroups=false;selectedGroup=null;selectedGroupCategory=category;
@@ -536,6 +536,13 @@ function editTagGroupDescription(group=selectedGroup){
  if(!group)return;
  showTextareaDialog(`Description for "${group.name}"`,typeof group.description==="string"?group.description:"","Enter a short description for this Tag Group...","Save",async value=>{
   group.description=value.trim();
+  await saveDictionary();
+ });
+}
+function editTagGroupCategoryDescription(category=selectedGroupCategory){
+ if(!category||!isGroupParentCategory(category))return;
+ showTextareaDialog(`Description for "${category.name}"`,typeof category.description==="string"?category.description:"","Enter a description for this Tag Group category...","Save",async value=>{
+  category.description=value.trim();
   await saveDictionary();
  });
 }
@@ -1245,8 +1252,21 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
  if(selectedGroupCategory){
   const trail=getGroupCategoryNamePath(selectedGroupCategory)?.join(" › ")||selectedGroupCategory.name;
   title.textContent=`${trail}`;
-  if(isGroupParentCategory(selectedGroupCategory))tagList.appendChild(el("div","tm-empty","Tag Group category. Select a nested Tag Group, or use + to create one."));
-   else tagList.appendChild(el("div","tm-empty","Empty Tag Group. Add tag chips here, or use + to create a nested Tag Group."));
+  if(isGroupParentCategory(selectedGroupCategory)){
+   const rawDesc=typeof selectedGroupCategory.description==="string"?selectedGroupCategory.description.trim():"";
+   const descriptionPanel=el("div","tm-group-category-description-panel");
+   const descriptionText=el("div",rawDesc?"tm-group-category-description-text":"tm-group-category-description-text tm-group-category-description-empty",rawDesc||"No description yet.");
+   if(rawDesc)descriptionText.title=rawDesc;
+   const descriptionActions=el("div","tm-group-category-description-actions");
+   const editDescription=button("✎",()=>editTagGroupCategoryDescription(selectedGroupCategory),"tm-tag-icon tm-group-description-edit");
+   editDescription.title="Edit description";editDescription.setAttribute("aria-label",editDescription.title);
+   descriptionActions.appendChild(editDescription);
+   descriptionPanel.append(descriptionText,descriptionActions);
+   tagList.appendChild(descriptionPanel);
+   tagList.appendChild(el("div","tm-empty","Tag Group category. Select a nested Tag Group, or use + to create one."));
+  }else{
+   tagList.appendChild(el("div","tm-empty","Empty Tag Group. Add tag chips here, or use + to create a nested Tag Group."));
+  }
   return;
  }
  if(!selectedCategory){title.textContent=activeType.name;tagList.appendChild(el("div","tm-empty","Select a category to view its tags."));return;}
@@ -1352,7 +1372,7 @@ function mergeBackupDictionary(data){
      const targetHasGroups=(targetCat.tag_groups||[]).length>0;
      if(targetHasGroups&&incHasChildren){
       // Cannot convert existing leaf with Tag Groups into a parent without displacing existing groups.
-      targetCat={name:uniqueSiblingCatName(`${incCat.name} (Imported)`,targetList),tag_groups:[],categories:[]};
+      targetCat={name:uniqueSiblingCatName(`${incCat.name} (Imported)`,targetList),description:typeof incCat.description==="string"?incCat.description:"",tag_groups:[],categories:[]};
       targetList.push(targetCat);
      }else if(targetHasChildren&&incGroups.length>0){
       // Target is a parent folder; place incoming leaf groups into a safe leaf child inside it.
@@ -1368,8 +1388,11 @@ function mergeBackupDictionary(data){
       return;
      }
     }else{
-     targetCat={name:incCat.name,tag_groups:[],categories:[]};
+     targetCat={name:incCat.name,description:typeof incCat.description==="string"?incCat.description:"",tag_groups:[],categories:[]};
      targetList.push(targetCat);
+    }
+    if(typeof targetCat.description!=="string"||!targetCat.description.trim()){
+     targetCat.description=typeof incCat.description==="string"?incCat.description:"";
     }
     if(incHasChildren){
      mergeGroupTree(targetCat.categories||(targetCat.categories=[]),incCat.categories);
@@ -1467,6 +1490,7 @@ function validateBackupDictionary(data){
     for(const cat of cats){
      if(!cat||typeof cat!=="object"||typeof cat.name!=="string"||!cat.name.trim()||!Array.isArray(cat.categories)||!Array.isArray(cat.tag_groups))throw Error("A Tag Group category entry is invalid or incomplete.");
      const key=normalizedName(cat.name);if(names.has(key))throw Error(`Duplicate Tag Group category name: ${cat.name}`);names.add(key);
+     if(cat.description!==undefined&&typeof cat.description!=="string")throw Error(`Tag Group category "${cat.name}" has an invalid description.`);
      if(cat.categories.length>0&&cat.tag_groups.length>0)throw Error(`Parent Tag Group category "${cat.name}" cannot directly hold Tag Groups.`);
      validateGroupList(cat.tag_groups,true);
      walkGroupCats(cat.categories);
@@ -2322,6 +2346,10 @@ style.textContent = `
 .tm-group-description-empty{color:#8c8294;font-style:italic}
 .tm-group-description-actions{display:flex;align-items:center}
 .tm-group-description-edit{flex:0 0 28px;width:28px;min-width:28px;height:26px;font-size:14px}
+.tm-group-category-description-panel{display:flex;flex:1 1 auto;flex-direction:column;justify-content:space-between;align-items:stretch;box-sizing:border-box;width:100%;min-height:300px;padding:22px 24px;background:#242124;border:1px solid #594453;border-radius:6px}
+.tm-group-category-description-text{flex:1 1 auto;width:100%;color:#eadde6;font-size:20px;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap}
+.tm-group-category-description-empty{color:#8c8294;font-style:italic}
+.tm-group-category-description-actions{display:flex;align-items:center;justify-content:flex-start;margin-top:18px}
 .tm-dialog-textarea{box-sizing:border-box;width:100%;min-height:92px;padding:10px 12px;margin-bottom:18px;color:#eee;background:#191919;border:1px solid #666;border-radius:5px;outline:none;resize:vertical;font-family:inherit;font-size:13px;line-height:1.45}
 .tm-dialog-textarea:focus{border-color:#a67bd1}
 .tm-quick-select-cascade{display:flex;flex-direction:column;gap:5px;margin-top:6px;padding:8px;background:#262626;border:1px solid #494949;border-radius:5px}
