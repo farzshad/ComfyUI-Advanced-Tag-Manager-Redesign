@@ -1275,6 +1275,7 @@ function showDuplicateResolution(conflicts,callback){
  conflicts.forEach((conflict,index)=>{
   const card=el("div","tm-import-preview-row");card.style.display="block";card.style.cursor="default";
   card.appendChild(el("div","tm-import-preview-tag",conflict.text));
+  if(conflict.typeName)card.appendChild(el("div","tm-duplicate-location",conflict.typeName));
   conflict.locations.forEach(location=>card.appendChild(el("div","tm-duplicate-location",location.names.join(" / "))));
   const select=el("select","tm-import-select");select.style.marginTop="6px";select.style.width="100%";
   [["keep","Keep both"],["delete","Delete original and place in new category"],["ignore","Ignore import and keep original location"]].forEach(([value,label])=>{const option=el("option","",label);option.value=value;select.appendChild(option);});
@@ -1305,7 +1306,7 @@ function mergeBackupDictionary(data){
    const locations=findDuplicateTagLocationsInDictionary(tag.text,working.prompt_types[typeIndex]);
    const clone={id:globalThis.crypto?.randomUUID?.()||`tag-${Date.now()}-${Math.random().toString(16).slice(2)}`,text:tag.text,favorite:tag.favorite===true};
    const item={tag,clone,target,typeIndex,locations};pending.push(item);
-   if(locations.length)conflicts.push({text:tag.text,locations:locations.map(location=>({names:location.names,tag:location.tag,category:location.category}))});
+   if(locations.length)conflicts.push({text:tag.text,typeIndex,typeName:working.prompt_types[typeIndex]?.name||"",locations:locations.map(location=>({names:location.names,tag:location.tag,category:location.category}))});
   });
   (incomingCategory.categories||[]).forEach(child=>findOrCreateCategory(target.categories||(target.categories=[]),child,fullPath,typeIndex));
  };
@@ -1313,7 +1314,7 @@ function mergeBackupDictionary(data){
   const targetType=working.prompt_types.find(item=>item.name===type.name);if(!targetType)return;
   (type.categories||[]).forEach(category=>findOrCreateCategory(targetType.categories,category,[],typeIndex));
  });
- const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=c.text.trim();if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
+ const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=JSON.stringify([c.typeIndex,c.text.trim()]);if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
  const uniqueSiblingCatName=(base,list)=>{
   const used=new Set((list||[]).map(c=>c.name.trim().toLocaleLowerCase()));
   if(!used.has(base.trim().toLocaleLowerCase()))return base;
@@ -1321,10 +1322,10 @@ function mergeBackupDictionary(data){
   return `${base} (${suffix})`;
  };
  const apply=async choices=>{
-  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[c.text.trim(),choices[i]]));
+  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[JSON.stringify([c.typeIndex,c.text.trim()]),choices[i]]));
   const tagIdMap=new Map();
   pending.forEach(item=>{
-   const key=item.tag.text.trim(),choice=choiceMap.get(key);
+   const key=JSON.stringify([item.typeIndex,item.tag.text.trim()]),choice=choiceMap.get(key);
    if(choice==="ignore"){const existing=findDuplicateTagLocationsInDictionary(item.tag.text,working.prompt_types[item.typeIndex])[0];if(existing&&item.tag.id)tagIdMap.set(item.tag.id,existing.tag.id);return;}
    if(choice==="delete")removeMatchingFromDictionary(item.tag.text,working.prompt_types[item.typeIndex]);
    item.target.tags.push(item.clone);if(item.tag.id)tagIdMap.set(item.tag.id,item.clone.id);
