@@ -178,6 +178,12 @@ def _normalize_tag_group_category_list(raw_categories, valid_tag_ids, used_group
         children = _normalize_tag_group_category_list(raw_children, valid_tag_ids, used_group_ids)
         direct_groups = _normalize_tag_groups(raw_cat.get("tag_groups") or [], valid_tag_ids, used_group_ids)
 
+        # Parent-category descriptions are edited in the Tag Groups UI.
+        # Preserve them through normalization so POST saves and subsequent GETs
+        # do not discard the description entered by the user.
+        raw_description = raw_cat.get("description")
+        description = raw_description if isinstance(raw_description, str) else ""
+
         if children:
             if direct_groups:
                 children.insert(0, {
@@ -185,9 +191,19 @@ def _normalize_tag_group_category_list(raw_categories, valid_tag_ids, used_group
                     "tag_groups": direct_groups,
                     "categories": [],
                 })
-            categories.append({"name": name, "tag_groups": [], "categories": children})
+            categories.append({
+                "name": name,
+                "description": description,
+                "tag_groups": [],
+                "categories": children,
+            })
         else:
-            categories.append({"name": name, "tag_groups": direct_groups, "categories": []})
+            categories.append({
+                "name": name,
+                "description": description,
+                "tag_groups": direct_groups,
+                "categories": [],
+            })
 
     return categories
 
