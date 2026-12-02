@@ -680,7 +680,7 @@ function showTagGroupQuickSelectPreview(sourceName,tagNames){
     else if(tagCount>0)destinationFolder=chosen;
     else{
      const childState=ensureLevel(level+1,"__use__"),childRow=el("div","tm-quick-select-group-row"),childSelect=el("select","tm-quick-select-group");
-     childSelect.appendChild(new Option("Use folder \""+chosen.name+"\"","__use__"));
+     childSelect.appendChild(new Option("Use Tag Group \""+chosen.name+"\"","__use__"));
      childSelect.appendChild(new Option("+ Create Tag Group inside \""+chosen.name+"\"...","__new__"));
      childSelect.value=childState.value;
      childSelect.addEventListener("change",()=>{childState.value=childSelect.value;childState.newName="";truncateLevelsFrom(level+1);render();});
@@ -718,7 +718,7 @@ function showTagGroupQuickSelectPreview(sourceName,tagNames){
      if(!name)throw Error("Enter a name for the new Tag Group.");
      const siblings=pendingFolder.parent?(pendingFolder.parent.categories||(pendingFolder.parent.categories=[])):getGroupCategories(typeIndex);
      if(pendingFolder.parent&&(pendingFolder.parent.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0))throw Error("A Tag Group containing tags cannot contain nested Tag Groups.");
-     if(siblings.some(item=>item.name.trim().toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error("A folder named \""+name+"\" already exists at this level.");
+     if(siblings.some(item=>item.name.trim().toLocaleLowerCase()===name.toLocaleLowerCase()))throw Error("A Tag Group named \""+name+"\" already exists at this level.");
      folder={name:name,categories:[],tag_groups:[]};siblings.push(folder);
     }
     if(!folder)throw Error("The selected destination Tag Group is no longer available.");
@@ -733,7 +733,7 @@ function showTagGroupQuickSelectPreview(sourceName,tagNames){
     const loc=findGroupLocation(group.id,typeIndex);
     selectedGroup=loc?.group||null;selectedGroupCategory=loc?.category||folder;selectedCategory=null;selectedTagGroups=false;
     if(selectedGroupCategory)expandGroupCategoryBranch(selectedGroupCategory,typeIndex);
-    backdrop.remove();renderPanel();showStatus("Added "+added+" tag(s) to folder \""+folder.name+"\". "+newLibraryTags.length+" new dictionary tag(s) created.");
+    backdrop.remove();renderPanel();showStatus("Added "+added+" tag(s) to Tag Group \""+folder.name+"\". "+newLibraryTags.length+" new dictionary tag(s) created.");
    }catch(error){dictionary=JSON.parse(snapshot);renderPanel();showStatus(error.message,true);render();}
   },"tm-primary"));
  }
@@ -994,7 +994,7 @@ function renderPanel(){
   const moveButton=button("⇄",moveSelectedTags,"tm-icon-button tm-bulk-action-icon");moveButton.title="Move selected tags";moveButton.setAttribute("aria-label",moveButton.title);moveButton.disabled=!selectedCount;
   const deleteButton=button("🗑",deleteSelectedTags,"tm-icon-button tm-bulk-action-icon tm-danger");deleteButton.title="Delete selected tags";deleteButton.setAttribute("aria-label",deleteButton.title);deleteButton.disabled=!selectedCount;
   const undoButton=button("↶",undoLastTagAction,"tm-icon-button tm-bulk-action-icon");undoButton.title="Undo last tag move or deletion";undoButton.setAttribute("aria-label",undoButton.title);undoButton.disabled=!lastTagUndo;
-  const assignButton=button("O",()=>assignTagsToGroups(Array.from(selectedBulkTagIds).map(id=>findTagById(id,activePromptType)).filter(Boolean)),"tm-icon-button tm-bulk-action-icon tm-bulk-assign");assignButton.title="Add selected tags to folders";assignButton.setAttribute("aria-label",assignButton.title);assignButton.disabled=!selectedCount;
+  const assignButton=button("O",()=>assignTagsToGroups(Array.from(selectedBulkTagIds).map(id=>findTagById(id,activePromptType)).filter(Boolean)),"tm-icon-button tm-bulk-action-icon tm-bulk-assign");assignButton.title="Add selected tags to Tag Groups";assignButton.setAttribute("aria-label",assignButton.title);assignButton.disabled=!selectedCount;
   actionGroup.append(moveButton,deleteButton,undoButton,assignButton);controls.appendChild(actionGroup);
   if(selectedCategory&&!isFavoritesCategory(selectedCategory)){
    const selectAllLabel=el("label","tm-bulk-select-all"),selectAll=el("input");selectAll.type="checkbox";const currentTags=collectTagsInCategory(selectedCategory);
@@ -1164,7 +1164,7 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
    const hasTags=(selectedGroupCategory.tag_groups||[]).some(group=>(group.tag_ids||[]).length>0);
    const del=button("🗑",deleteTagGroupCategory,"tm-icon-button tm-danger"),rename=button("✎",renameTagGroupCategory,"tm-icon-button");
    del.title="Delete Tag Group";del.setAttribute("aria-label",del.title);rename.title="Rename Tag Group";rename.setAttribute("aria-label",rename.title);actions.append(del,rename);
-   if(!hasTags){const addCat=button("+",addTagGroupCategory,"tm-icon-button tm-primary");addCat.title="Create Tag Group inside this folder";addCat.setAttribute("aria-label",addCat.title);actions.append(addCat);}
+   if(!hasTags){const addCat=button("+",addTagGroupCategory,"tm-icon-button tm-primary");addCat.title="Create Tag Group inside this Tag Group";addCat.setAttribute("aria-label",addCat.title);actions.append(addCat);}
   }else if(selectedTagGroups){
    const add=button("+",addTagGroupCategory,"tm-icon-button tm-primary");
    add.title="Create Tag Group";add.setAttribute("aria-label",add.title);
