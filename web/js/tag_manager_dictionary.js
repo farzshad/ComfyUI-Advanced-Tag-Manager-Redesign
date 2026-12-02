@@ -45,8 +45,8 @@ function collectTagsInCategory(category,result=[]){(category?.tags||[]).forEach(
 function findTagLocation(tag,typeIndex=activePromptType){let found=null;walkCategories(getCategories(typeIndex),category=>{const index=(category.tags||[]).indexOf(tag);if(index>=0)found={category,index};});return found;}
 function collectFavoriteTags(typeIndex=activePromptType){const result=[];walkCategories(getCategories(typeIndex),(category,path)=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{if(tag?.favorite)result.push({tag,category,path});});});return result;}
 function expandSelectedCategory(category,typeIndex=activePromptType){expandedCategories.clear();if(!category)return;const path=findCategoryPath(category,typeIndex);if(path){for(let i=1;i<=path.length;i++)expandedCategories.add(categoryPathKey(path.slice(0,i)));}}
-function getLibraryTagTextSet(typeIndex){const existing=new Set();const type=getPromptTypes()[typeIndex];if(type)walkCategories(type.categories||[],category=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{const value=tagText(tag).trim();if(value)existing.add(value);});});return existing;}
-function hasTagTextInLibrary(value,typeIndex,excludeTag=null){const key=value.trim();let found=false;const type=getPromptTypes()[typeIndex];if(!type)return false;walkCategories(type.categories||[],category=>{if(!found&&!isFavoritesCategory(category))found=(category.tags||[]).some(tag=>tag!==excludeTag&&tagText(tag).trim()===key);});return found;}
+function getLibraryTagTextSet(typeIndex){const existing=new Set();const type=getPromptTypes()[typeIndex];if(type)walkCategories(type.categories||[],category=>{if(!isFavoritesCategory(category))(category.tags||[]).forEach(tag=>{const value=tagText(tag).trim();if(value)existing.add(value.toLocaleLowerCase());});});return existing;}
+function hasTagTextInLibrary(value,typeIndex,excludeTag=null){const key=value.trim().toLocaleLowerCase();let found=false;const type=getPromptTypes()[typeIndex];if(!type)return false;walkCategories(type.categories||[],category=>{if(!found&&!isFavoritesCategory(category))found=(category.tags||[]).some(tag=>tag!==excludeTag&&tagText(tag).trim().toLocaleLowerCase()===key);});return found;}
 
 function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -318,7 +318,7 @@ function editTag(tag){
   const duplicates=findDuplicateTagLocations(next,activePromptType).filter(item=>item.tag.id!==tag.id);
   const applyEdit=async choice=>{
    if(choice==="ignore")return;
-   if(choice==="delete")removeAllMatchingTags(next,activePromptType);
+   if(choice==="delete")removeAllMatchingTags(next,activePromptType,tag);
    tag.text=next;
    await saveDictionary();
   };
@@ -572,6 +572,7 @@ function findTagByText(value,typeIndex=activePromptType){
  walkCategories(getCategories(typeIndex),category=>{
   if(found||isFavoritesCategory(category))return;
   found=(category.tags||[]).find(tag=>tagText(tag).trim()===key)||null;
+  if(!found){const normalized=key.toLocaleLowerCase();walkCategories(getCategories(typeIndex),category=>{if(found||isFavoritesCategory(category))return;found=(category.tags||[]).find(tag=>tagText(tag).trim().toLocaleLowerCase()===normalized)||null;});}
  });
  return found;
 }
@@ -899,14 +900,14 @@ function showImportPreview(fileName, importedTags) {
    if(siblings.some(item=>item!==stage.category&&item.name.toLocaleLowerCase()===stage.category.name.toLocaleLowerCase())){showStatus("A category with this name already exists at the destination.",true);return;}
   }
   const chosen=pendingTags.filter(tag=>selected.has(tag)),conflictMap=new Map(),added=[];
-  chosen.forEach(tag=>{const key=tag.trim();if(!conflictMap.has(key)){const locations=findDuplicateTagLocations(tag,destination.typeIndex);if(locations.length)conflictMap.set(key,{text:tag,locations});}});
+  chosen.forEach(tag=>{const key=tag.trim().toLocaleLowerCase();if(!conflictMap.has(key)){const locations=findDuplicateTagLocations(tag,destination.typeIndex);if(locations.length)conflictMap.set(key,{text:tag,locations});}});
   const conflicts=[...conflictMap.values()];
   const snapshot=JSON.stringify(dictionary);
   const applyImportChoices=async choices=>{
-   const choiceMap=new Map(conflicts.map((item,index)=>[item.text.trim(),choices[index]]));
+   const choiceMap=new Map(conflicts.map((item,index)=>[item.text.trim().toLocaleLowerCase(),choices[index]]));
    try{
     chosen.forEach(tag=>{
-     const key=tag.trim(),choice=choiceMap.get(key);
+     const key=tag.trim().toLocaleLowerCase(),choice=choiceMap.get(key);
      if(choice==="ignore")return;
      if(choice==="delete")removeAllMatchingTags(tag,destination.typeIndex);
      const targetCollection=destination.category.tags||(destination.category.tags=[]);targetCollection.push(createTag(tag));added.push(tag);
@@ -1253,19 +1254,19 @@ const toggle=button(expanded?"▾":"▸",()=>{selectedCategory=category;selected
 // --------------------------------------------------
 
 function findDuplicateTagLocations(value,typeIndex=activePromptType){
- const key=String(value||"").trim(),found=[];
+ const key=String(value||"").trim().toLocaleLowerCase(),found=[];
  if(typeIndex===null||!key)return found;
  walkCategories(getCategories(typeIndex),(category,path)=>{
   if(isFavoritesCategory(category))return;
-  (category.tags||[]).forEach(tag=>{if(tagText(tag).trim()===key)found.push({tag,category,path,names:getCategoryNamePath(category,typeIndex)||[]});});
+  (category.tags||[]).forEach(tag=>{if(tagText(tag).trim().toLocaleLowerCase()===key)found.push({tag,category,path,names:getCategoryNamePath(category,typeIndex)||[]});});
  });
  return found;
 }
-function removeAllMatchingTags(value,typeIndex){
- const key=String(value||"").trim(),removedIds=new Set();
+function removeAllMatchingTags(value,typeIndex,excludeTag=null){
+ const key=String(value||"").trim().toLocaleLowerCase(),removedIds=new Set();
  walkCategories(getCategories(typeIndex),category=>{
   if(isFavoritesCategory(category))return;
-  category.tags=(category.tags||[]).filter(tag=>{if(tagText(tag).trim()===key){if(tag?.id)removedIds.add(tag.id);return false;}return true;});
+  category.tags=(category.tags||[]).filter(tag=>{if(tag!==excludeTag&&tagText(tag).trim().toLocaleLowerCase()===key){if(tag?.id)removedIds.add(tag.id);return false;}return true;});
  });
  getTagGroups(typeIndex).forEach(group=>group.tag_ids=(group.tag_ids||[]).filter(id=>!removedIds.has(id)));
 }
@@ -1314,7 +1315,7 @@ function mergeBackupDictionary(data){
   const targetType=working.prompt_types.find(item=>item.name===type.name);if(!targetType)return;
   (type.categories||[]).forEach(category=>findOrCreateCategory(targetType.categories,category,[],typeIndex));
  });
- const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=JSON.stringify([c.typeIndex,c.text.trim()]);if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
+ const uniqueConflicts=[];const seen=new Set();conflicts.forEach(c=>{const key=JSON.stringify([c.typeIndex,c.text.trim().toLocaleLowerCase()]);if(!seen.has(key)){seen.add(key);uniqueConflicts.push(c);}});
  const uniqueSiblingCatName=(base,list)=>{
   const used=new Set((list||[]).map(c=>c.name.trim().toLocaleLowerCase()));
   if(!used.has(base.trim().toLocaleLowerCase()))return base;
@@ -1322,10 +1323,10 @@ function mergeBackupDictionary(data){
   return `${base} (${suffix})`;
  };
  const apply=async choices=>{
-  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[JSON.stringify([c.typeIndex,c.text.trim()]),choices[i]]));
+  const choiceMap=new Map(uniqueConflicts.map((c,i)=>[JSON.stringify([c.typeIndex,c.text.trim().toLocaleLowerCase()]),choices[i]]));
   const tagIdMap=new Map();
   pending.forEach(item=>{
-   const key=JSON.stringify([item.typeIndex,item.tag.text.trim()]),choice=choiceMap.get(key);
+   const key=JSON.stringify([item.typeIndex,item.tag.text.trim().toLocaleLowerCase()]),choice=choiceMap.get(key);
    if(choice==="ignore"){const existing=findDuplicateTagLocationsInDictionary(item.tag.text,working.prompt_types[item.typeIndex])[0];if(existing&&item.tag.id)tagIdMap.set(item.tag.id,existing.tag.id);return;}
    if(choice==="delete")removeMatchingFromDictionary(item.tag.text,working.prompt_types[item.typeIndex]);
    item.target.tags.push(item.clone);if(item.tag.id)tagIdMap.set(item.tag.id,item.clone.id);
@@ -1384,13 +1385,13 @@ function mergeBackupDictionary(data){
  if(uniqueConflicts.length)showDuplicateResolution(uniqueConflicts,apply);else return apply([]);
 }
 function findDuplicateTagLocationsInDictionary(value,type){
- const key=String(value||"").trim(),found=[];
- const walk=(categories,path=[])=>{(categories||[]).forEach(category=>{const names=[...path,category.name];(category.tags||[]).forEach(tag=>{if(tag.text.trim()===key)found.push({tag,category,names});});walk(category.categories||[],names);});};
+ const key=String(value||"").trim().toLocaleLowerCase(),found=[];
+ const walk=(categories,path=[])=>{(categories||[]).forEach(category=>{const names=[...path,category.name];(category.tags||[]).forEach(tag=>{if(tag.text.trim().toLocaleLowerCase()===key)found.push({tag,category,names});});walk(category.categories||[],names);});};
  walk(type?.categories||[]);return found;
 }
 function removeMatchingFromDictionary(value,type){
- const key=String(value||"").trim(),ids=new Set();
- const walk=categories=>(categories||[]).forEach(category=>{category.tags=(category.tags||[]).filter(tag=>{if(tag.text.trim()===key){ids.add(tag.id);return false;}return true;});walk(category.categories||[]);});
+ const key=String(value||"").trim().toLocaleLowerCase(),ids=new Set();
+ const walk=categories=>(categories||[]).forEach(category=>{category.tags=(category.tags||[]).filter(tag=>{if(tag.text.trim().toLocaleLowerCase()===key){ids.add(tag.id);return false;}return true;});walk(category.categories||[]);});
  walk(type.categories);
  const walkGroupCats=cats=>(cats||[]).forEach(cat=>{(cat.tag_groups||[]).forEach(group=>group.tag_ids=(group.tag_ids||[]).filter(id=>!ids.has(id)));walkGroupCats(cat.categories||[]);});
  walkGroupCats(type.tag_group_categories||[]);
