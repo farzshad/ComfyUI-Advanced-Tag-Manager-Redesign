@@ -251,25 +251,37 @@ def _count_clip_tokens(clip, text):
     if not clean_text:
         return 0
     try:
-        tokens = clip.tokenize(clean_text)
+        # ComfyUI assigns word ID 0 to special tokens and padding. Counting
+        # non-zero word IDs avoids assuming that every tokenizer uses the
+        # same BOS, EOS, or padding token IDs.
+        tokens = clip.tokenize(clean_text, return_word_ids=True)
         if isinstance(tokens, dict):
-            # Pick the primary CLIP stream count without BOS/EOS/padding tokens.
             best_count = 0
+            found_word_ids = False
             for stream in tokens.values():
                 if not isinstance(stream, list):
                     continue
                 stream_count = 0
+                stream_has_word_ids = False
                 for chunk in stream:
                     if not isinstance(chunk, (list, tuple)):
                         continue
                     for entry in chunk:
-                        tok_id = entry[0] if isinstance(entry, (list, tuple)) else entry
-                        if isinstance(tok_id, (int, float)) and tok_id not in (0, 49406, 49407):
+                        if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+                            continue
+                        stream_has_word_ids = True
+                        word_id = entry[2]
+                        if isinstance(word_id, (int, float)) and word_id != 0:
                             stream_count += 1
-                best_count = max(best_count, stream_count)
-            return best_count
+                if stream_has_word_ids:
+                    found_word_ids = True
+                    best_count = max(best_count, stream_count)
+            if found_word_ids:
+                return best_count
     except Exception:
         pass
+    # Compatibility fallback for custom or older tokenizers that do not
+    # expose ComfyUI's optional word-ID metadata.
     return _fallback_estimate_tokens(clean_text)
 
 
