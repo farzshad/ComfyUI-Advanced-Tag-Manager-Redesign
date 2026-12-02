@@ -567,14 +567,17 @@ function removeTagFromGroup(group,tag){
 }
 
 function findTagByText(value,typeIndex=activePromptType){
- const key=String(value||"").trim();let found=null;
+ const key=String(value||"").trim(),normalized=key.toLocaleLowerCase();let exact=null,fallback=null;
  if(!key)return null;
  walkCategories(getCategories(typeIndex),category=>{
-  if(found||isFavoritesCategory(category))return;
-  found=(category.tags||[]).find(tag=>tagText(tag).trim()===key)||null;
-  if(!found){const normalized=key.toLocaleLowerCase();walkCategories(getCategories(typeIndex),category=>{if(found||isFavoritesCategory(category))return;found=(category.tags||[]).find(tag=>tagText(tag).trim().toLocaleLowerCase()===normalized)||null;});}
+  if(exact||isFavoritesCategory(category))return;
+  (category.tags||[]).forEach(tag=>{
+   const text=tagText(tag).trim();
+   if(text===key)exact=tag;
+   else if(!fallback&&text.toLocaleLowerCase()===normalized)fallback=tag;
+  });
  });
- return found;
+ return exact||fallback;
 }
 function getCategoryChoices(typeIndex=activePromptType){
  const choices=[];
